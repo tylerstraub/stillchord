@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="608" viewBox="0 0 1080 608" role="img" aria-labelledby="title desc">
+  <title id="title">STILLCHORD · A freight request at Terminal 59</title>
+  <desc id="desc">A public Beacon advertises freight. Whisper carries an optional quote. The issuer separately funds an Accord order and the courier accepts. Chorus verifies work. A matching simulated deposit pays once. A caller can recover unpaid escrow after the deadline. Live ownership and storage integration remain open.</desc>
+  <style>
+    text{font-family:Arial,sans-serif;fill:#f2eee7}
+    .label{font: bold 17px 'Liberation Mono',monospace;letter-spacing:1.5px;fill:#ffa661}
+    .name{font-size:31px;font-weight:bold}
+    .body{font-size:21px;fill:#ced2d5}
+    .line{stroke:#ffa661;stroke-width:2;fill:none;marker-end:url(#arrow)}
+    .box{fill:#161b20;stroke:#3d464d;stroke-width:1.5}
+    .sim{fill:#9adacc}
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#ffa661"/></marker>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M0 32V0H32" stroke="#1b2127" fill="none"/></pattern>
+  </defs>
+  <rect width="1080" height="608" rx="14" fill="#0c0f12"/>
+  <rect x="12" y="12" width="1056" height="584" fill="url(#grid)"/>
+  <path d="M36 32v10m7-16v22m7-28v34m7-26v18m7-26v34m7-28v22m7-16v10" stroke="#ffa661" stroke-width="3"/>
+  <text x="97" y="43" class="label">TERMINAL 59  /  FREIGHT</text>
+  <text x="1046" y="43" class="label" text-anchor="end">EXAMPLE 01</text>
+  <g class="box">
+    <rect x="34" y="74" width="468" height="145" rx="7"/>
+    <rect x="578" y="74" width="468" height="145" rx="7"/>
+    <rect x="34" y="302" width="468" height="151" rx="7"/>
+    <rect x="578" y="302" width="468" height="151" rx="7"/>
+  </g>
+  <g class="line">
+    <path d="M502 146H575"/><path d="M812 219V299"/><path d="M578 376H505"/>
+    <path d="M268 453V484"/><path d="M812 453V484"/>
+  </g>
+  <text x="57" y="108" class="label">01  /  SUI LOCALNET</text>
+  <text x="57" y="151" class="name">Beacon</text>
+  <text x="57" y="190" class="body">The desk advertises freight inquiries.</text>
+  <text x="602" y="108" class="label sim">02  /  LOCAL ENCRYPTION</text>
+  <text x="602" y="151" class="name">Whisper</text>
+  <text x="602" y="190" class="body">A courier privately suggests a fee.</text>
+  <text x="34" y="268" class="body">A quote grants no authority. Both parties must agree to funded terms.</text>
+  <text x="602" y="337" class="label sim">03  /  SIMULATED ESCROW</text>
+  <text x="602" y="380" class="name">Accord</text>
+  <text x="602" y="414" class="body">The desk funds a versioned order.</text>
+  <text x="602" y="439" class="body">The named courier accepts.</text>
+  <text x="57" y="337" class="label sim">04  /  LOCAL WORK BOARD</text>
+  <text x="57" y="380" class="name">Chorus</text>
+  <text x="57" y="414" class="body">Workers submit results under leases.</text>
+  <text x="57" y="439" class="body">A verifier checks the manifest.</text>
+  <text x="268" y="514" text-anchor="middle" class="label sim">VERIFIED DEPOSIT</text>
+  <text x="268" y="544" text-anchor="middle" class="body">Pay once and record the receipt.</text>
+  <text x="812" y="514" text-anchor="middle" class="label">DEADLINE MISSED</text>
+  <text x="812" y="544" text-anchor="middle" class="body">A caller closes the order for a refund.</text>
+  <path d="M34 562H1046" stroke="#3d464d" stroke-dasharray="5 6"/>
+  <text x="540" y="591" text-anchor="middle" class="body">Open Frontier questions · Who controls the service? What proves delivery?</text>
+</svg>

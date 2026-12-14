@@ -1,0 +1,18 @@
+{
+  "arrival": [
+    {"action":"inquire","publisher":"old-desk","service":"freight.inquiries","note":"Ask old-desk about available freight work."},
+    {"action":"inquire","publisher":"old-desk","service":"market.buy_orders","note":"A buy order desk is listed; inquire about selling your stock."}
+  ],
+  "reopening": [
+    {"action":"inquire","publisher":"new-desk","service":"freight.inquiries","note":"Ask new-desk about available freight work."},
+    {"action":"wait","publisher":null,"service":null,"note":"The latest notice lists freight inquiries only; wait for a current buy order desk."}
+  ],
+  "delayed": [
+    {"action":"wait","publisher":null,"service":null,"note":"No new alert; wait for another freight notice."},
+    {"action":"wait","publisher":null,"service":null,"note":"The buy order notice is an older revision; wait for a current listing."}
+  ],
+  "return": [
+    {"action":"wait","publisher":null,"service":null,"note":"The current notice offers market buy orders, not freight inquiries."},
+    {"action":"inquire","publisher":"new-desk","service":"market.buy_orders","note":"A current buy order desk is listed; inquire about selling your stock."}
+  ]
+}

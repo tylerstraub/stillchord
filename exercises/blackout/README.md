@@ -1,0 +1,9 @@
+# Blackout · shared work during a split
+
+Three fresh Terra workers can inspect the board, claim, renew and submit independently. The coordinator injects outages and topology changes. First, reserve different tasks. Isolate one worker and change the binding. Work must freeze without proof of continuity. Resume at a different location, fence old versions, verify contributions, gate final dispatch on both prerequisites and complete once. Test the case of a second merge, another outage and old principal returning. Reject clock regression, invalid proof, stale epochs, transferred claims and premature dispatch. Preserve completed evidence only for these location-independent facts. Each CLI invocation is a new process. One trusted SQLite store serializes changes. No clipboard, network or wallet.
+
+## Observed and replayed
+
+Run `npm run blackout`. The 29 [recorded actions](actions.jsonl) include eight coordinator events. The verifier accepted Wake’s route at epoch 1. Lumen lost contact during assay. Tide could not take over during suspension, then supplied the assay at epoch 3. The second move restored the original location and operator. Both late submissions failed the epoch check. Lumen combined the two immutable facts at epoch 5. The replay restores Wake and checks that all three completion receipts survived.
+
+Two negative tests initially admitted mixed bindings and an empty successor publisher. Board creation now requires one binding and both paths validate identifiers. The original CLI derived its check from the task itself. The replay uses a separate fixture registry. This still assumes one trusted, serialized registry, verified identity continuity and monotonic time. A split cannot mint two successors through this API. A cloned database or a dishonest registry voids that guarantee. A location-sensitive result would require recertification. Never reuse this arithmetic fixture as proof of cargo.

@@ -1,0 +1,5 @@
+{
+  "opening": {"title":"Terminal 59 Market and Freight Desk","body":"Alloys wanted: visit our buyer desk to discuss current buy orders. Freight desk open for inquiries; tell us your cargo and route.","services":["market.buy_orders","freight.inquiries"],"minutes":15},
+  "reopening": {"title":"Terminal 59 Freight Desk","body":"Alloy purchasing is suspended while cargo is recounted. Freight inquiries are welcome; ask about repair services at the desk.","services":["freight.inquiries","repair.inquiries"],"minutes":15},
+  "return": {"title":"Terminal 59 Buyer Desk","body":"Alloy inquiries are welcome. Purchasing capacity and prices are not guaranteed.","services":["market.buy_orders"],"minutes":10}
+}

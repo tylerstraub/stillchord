@@ -1,0 +1,3 @@
+[package]
+name = "beacon"
+edition = "2024"

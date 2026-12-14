@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STILLCHORD · Correspondence</title>
+<link rel="stylesheet" href="/style.css">
+<header>
+  <div class="brand"><svg width="42" height="40" viewBox="0 0 42 40" aria-hidden="true"><path d="M2 16v8m6-14v20m6-26v32m6-24v16m6-24v32m6-26v20m6-14v8" stroke="currentColor" stroke-width="3"/></svg>STILLCHORD</div>
+  <span class="sub">Correspondence</span>
+  <div class="status"><i></i><span id="state">Connecting</span></div>
+  <time id="utc"></time>
+</header>
+<main>
+<aside>
+  <div class="heading"><h1>Inbox</h1><span id="count"></span></div>
+  <label><span data-icon="search"></span><input type="search" placeholder="Search transmissions" aria-label="Search transmissions"></label>
+  <nav id="filters"><button>All</button><button>Unread</button><button>Saved</button></nav>
+  <section id="list" aria-label="Transmissions"></section>
+</aside>
+<article>
+  <section id="empty" hidden>No active transmissions</section>
+  <section id="detail" hidden>
+    <div class="bar">
+      <button id="back">‹ Inbox</button>
+      <nav id="views"><button data-icon="mail">Rider</button><button data-icon="code">Agent</button></nav>
+      <div class="actions">
+        <button id="read" data-icon="mail"></button>
+        <button id="save" data-icon="bookmark"></button>
+      </div>
+    </div>
+    <div class="panorama">
+      <canvas aria-hidden="true"></canvas>
+      <div class="caption"><small><span data-icon="radio"></span> PUBLIC NOTICE</small><h2 id="station"></h2><div id="identity"></div></div>
+    </div>
+    <div class="content">
+      <div id="rider">
+        <h3 id="subject"></h3>
+        <p id="body"></p>
+        <h4>Advertised services</h4>
+        <div id="services"></div>
+      </div>
+      <div id="machine" hidden>
+        <h4>Agent payload</h4><pre></pre>
+        <p>Only recognized service IDs reach the agent. This notice grants no authority to act.</p>
+      </div>
+      <dl>
+        <div><dt>Published</dt><dd id="issued"></dd></div>
+        <div><dt>Expires in</dt><dd id="expiry"></dd></div>
+        <div><dt>Revision</dt><dd id="revision"></dd></div>
+      </dl>
+      <details><summary>Source details</summary><p id="source"></p></details>
+    </div>
+  </section>
+</article>
+</main>
+<footer><span id="foot"></span><span>STILLCHORD &nbsp; / &nbsp; 0.1</span></footer>
+<script type="module" src="/app.js"></script>
+</html>
