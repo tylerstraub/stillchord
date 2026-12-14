@@ -2,18 +2,9 @@
 from pathlib import Path
 import re
 
-pages = [
-    Path("README.md"),
-    Path("SPECIFICATION.md"),
-    Path("demo/README.md"),
-    Path("conformance/README.md"),
-    Path("ROADMAP.md"),
-    Path("CONTRIBUTING.md"),
-    Path("SECURITY.md"),
-    Path("CHANGELOG.md"),
-    *Path("docs").glob("*.md"),
-    *Path("exercises").rglob("README.md"),
-]
+pages = list(Path(".").glob("*.md"))
+for folder in ("profiles", "docs", "research", "demo", "conformance", "examples"):
+    pages.extend(Path(folder).glob("*.md"))
 errors = []
 links = 0
 for page in pages:

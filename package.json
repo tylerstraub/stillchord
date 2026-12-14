@@ -1,44 +1,17 @@
 {
   "name": "stillchord",
-  "version": "0.2.0-alpha.1",
+  "version": "0.3.0-alpha.1",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=22"
-  },
+  "engines": {"node": ">=22.22.1"},
   "scripts": {
-    "build": "tsc",
-    "test": "npm run build && node --test build/test/*.test.js",
-    "demo": "npm run build --silent && node build/scripts/demo.js",
-    "terminal": "npm run build --silent && node build/scripts/terminal.js",
-    "terminal:live": "npm run build --silent && scripts/localnet.sh --feed | node build/scripts/terminal.js --live",
-    "test:terminal": "npm run pages --silent && node test/browser.mjs",
-    "export": "npm run build --silent && node scripts/export.mjs",
-    "test:live": "npm run build --silent && node test/live.mjs",
-    "exercise": "npm run build --silent && node exercises/last-light/replay.mjs",
-    "false-dawn": "npm run build --silent && node exercises/false-dawn/replay.mjs",
-    "first-signal": "python3 exercises/first-signal/trial.py",
-    "listener": "npm run build --silent && node exercises/listener/compare.mjs",
-    "blackout": "npm run build --silent && node exercises/blackout/replay.mjs",
-    "whisper": "npm run build --silent && node exercises/relay/whisper.mjs",
-    "accord": "npm run build --silent && node exercises/relay/accord.mjs",
-    "voyage": "npm run build --silent && node exercises/relay/voyage.mjs",
-    "verify": "npm test && node exercises/last-light/replay.mjs && node exercises/false-dawn/replay.mjs && node exercises/listener/compare.mjs && node exercises/blackout/replay.mjs && node exercises/relay/whisper.mjs && node exercises/relay/accord.mjs && node exercises/relay/voyage.mjs && node scripts/export.mjs && node scripts/pages.mjs && node test/browser.mjs && node test/mail.mjs && python3 test/docs.py",
-    "pages": "npm run export --silent && node scripts/pages.mjs",
-    "preview": "node scripts/preview.mjs",
-    "interop": "node exercises/interop/check.mjs && python3 exercises/first-signal/trial.py --external",
-    "test:mail": "npm run pages --silent && node test/mail.mjs",
+    "start": "python3 examples/trial.py",
     "conformance": "python3 conformance/run.py && python3 conformance/run.py node conformance/reader.mjs",
-    "candidate": "npm run verify && npm run conformance && npm run first-signal && npm run interop && python3 exercises/cost/scenarios.py && python3 scripts/packet.py"
+    "test": "npm run conformance && python3 examples/trial.py --stress",
+    "export": "node scripts/mail.mjs",
+    "pages": "npm run export && node scripts/pages.mjs",
+    "verify": "npm test && npm run pages && node test/mail.mjs && python3 test/docs.py"
   },
-  "devDependencies": {
-    "@types/node": "22.19.1",
-    "playwright-core": "1.66.0",
-    "typescript": "5.9.3"
-  },
-  "dependencies": {
-    "@mysten/sui": "3.1.2",
-    "jose": "6.3.1"
-  },
+  "devDependencies": {"playwright-core": "1.66.0"},
   "license": "Apache-2.0"
 }

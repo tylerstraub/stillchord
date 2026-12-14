@@ -75,14 +75,13 @@ try {
   await page.route('**/*',async route => {
     const url = route.request().url()
     requests.push(url)
-    if (url !== project && url !== project+'Terminal-59.html') return route.abort()
-    await route.fulfill({path:'build/pages/'+(url===project ? 'index.html' : 'Terminal-59.html'),contentType:'text/html'})
+    if (url !== project) return route.abort()
+    await route.fulfill({path:"build/pages/index.html",contentType:"text/html"})
   })
   await page.goto(project)
   await healthy()
-  await page.click('footer a')
-  await page.waitForSelector('#detail:visible')
-  assert.deepEqual(requests,[project,project+'Terminal-59.html'])
+  assert.equal(await page.getAttribute("footer a","href"),"https://github.com/tylerstraub/stillchord/blob/main/QUICKSTART.md")
+  assert.deepEqual(requests,[project])
   assert.deepEqual(errors,[])
   console.log('Player Mail passed · independent signature checks, 3 views, 4 faults, offline, mobile and Pages')
 } finally {

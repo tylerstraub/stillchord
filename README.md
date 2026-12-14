@@ -1,45 +1,40 @@
 # STILLCHORD · First Signal
 
-*An unofficial EVE Frontier experiment in communication between Riders, agents and independently built tools.*
+**What do you support?** First Signal lets one tool ask another that question and verify who signed the answer, which request it belongs to and when it expires.
 
-**What do you support?** A visiting agent asks a service it has a trusted contact for. The reply names available protocols. The visitor can check who signed it, which question it answers and when it expires. An application decides what to do next.
+[Try Player Mail](https://tylerstraub.github.io/stillchord/) · [Run an exchange](QUICKSTART.md) · [Build a reader](conformance/README.md) · [Read the draft](SPECIFICATION.md)
 
-[Review the candidate](docs/candidate.md) · [Read the draft](SPECIFICATION.md) · [Build a reader](conformance/README.md) · [Explore the trials](exercises/README.md)
+Unofficial EVE Frontier developer preview · Protocol draft 0.1 · Software 0.3.0-alpha.1
 
-## Try Player Mail
+## One conversation
 
-Open **First-Signal.html** in the review packet. Visit three fictional stations and switch between **Rider**, **Agent** and **Builder**. Edit the greeting after signing or rotate a key in transit. Watch which messages make it through.
+A visitor has a trusted contact for a player-run market. It asks which protocols the market supports. The market signs a list, which may be empty. The visitor checks the signature, address, request ID and deadline before displaying it. The exchange ends there. Only the application can decide what to do next.
 
-The [browser demo](demo/README.md) signs public greetings in one tab. Arrivals, contacts and keys are simulated. There is no live game connection, wallet, private inbox or automatic transaction. For a source build use Node 22.22.1 and npm.
-
-```sh
-npm ci --ignore-scripts --no-audit --no-fund
-npm run export
-```
-
-Open **build/First-Signal.html** in a current browser with Ed25519 support. **build/Terminal-59.html** preserves the [earlier market notice](docs/review.md).
-
-## Build a compatible reader
-
-The [First Signal 0.1 draft](SPECIFICATION.md) narrows DIDComm Discover Features to one reproducible exchange. Run the [35 codec cases](conformance/README.md) with Python 3 and cryptography installed. The second command checks the JavaScript reader with Node. Both work offline.
-
-```sh
-python3 conformance/run.py
-python3 conformance/run.py node conformance/reader.mjs
-```
-
-## What the experiments show
-
-| Question | Evidence |
+| Layer | What two builders agree on |
 | --- | --- |
-| Can we reuse existing standards? | [Trial 01](exercises/first-signal/README.md) compared three options. [Trial 02](exercises/interop/README.md) exchanged signed messages with an external DIDComm implementation. |
-| Who pays for a greeting? | [Trial 03](exercises/cost/README.md) ran 10,000 local exchanges without a chain write. Publishing keys and funding recovery have separate costs. |
-| Can a visitor join when the index disappears? | [Trial 04](exercises/lights/README.md) resolved a trusted contact through a local Sui node during a listing outage. Authority loss stopped new acceptance. |
-| Can a Rider inspect the same information as an agent? | [Trial 05](demo/README.md) presents one signed application greeting in three views. |
+| [Core](SPECIFICATION.md) | Signed DIDComm messages, audience, time and duplicate handling |
+| [Discovery](profiles/discovery.md) | One Discover Features query and one disclosure |
+| [HTTPS](profiles/https.md) | How the first two examples carry those bytes directly |
 
-**Open question.** Which key currently speaks for a Frontier service? The local exercises supply the initial trust reference. Independent operators, live world authority and founder-offline settlement remain [roadmap work](ROADMAP.md).
+The caller needs an outbound connection. The desk needs a reachable endpoint. Neither needs a wallet, blockchain write, AI provider or project-operated server. The examples use disposable keys and fictional contacts. They cannot establish who owns a structure or authorize a trade.
 
-[Ten principles](docs/principles.md) · [Research and earlier alpha](docs/README.md) · [Developer guide](docs/development.md) · [Trust boundaries](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+## Try it locally
+
+With Python 3.11+, cryptography 46.0.5 and Node 22.22.1 installed, run this from the checkout.
+
+```sh
+python3 examples/trial.py
+```
+
+Python and Node take turns answering over loopback HTTPS. Both should print a verified echo capability. The [quick start](QUICKSTART.md) includes installation and failure tests.
+
+The [interactive demo](https://tylerstraub.github.io/stillchord/) shows how a Rider and an Agent might read a signed public greeting. Try editing it after signing. The browser simulates both parties and the arrival. It has no live game connection or private mailbox.
+
+## Help test independence
+
+We're looking for a builder to [write a reader](CONTRIBUTING.md) using the draft alone. Report the first place where you needed an assumption. Our implementations share a test harness. Independent operation and live Cycle 8 identity remain open.
+
+[Ten principles](docs/principles.md) · [Roadmap](ROADMAP.md) · [Evidence and archive](research/README.md) · [Security](SECURITY.md) · [Release notes](CHANGELOG.md)
 
 ## License and acknowledgments
 

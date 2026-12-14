@@ -27,7 +27,7 @@ These ten principles govern the protocol, its reference implementations and the 
 
 ## Applying the charter
 
-Every change affecting authority, custody, availability or interoperability should name the principles it touches, identify any new dependency, and show what happens when that dependency disappears. Include a failure case and reproducible evidence. Label simulations and unresolved gaps in the [evidence record](viability.md). A centralized test fixture is acceptable when its scope is explicit.
+Every change affecting authority, custody, availability or interoperability should name the principles it touches, identify any new dependency, and show what happens when that dependency disappears. Include a failure case and reproducible evidence. Label simulations and unresolved gaps in the [evidence record](../research/README.md). A centralized test fixture is acceptable when its scope is explicit.
 
 A proposal that conflicts with a principle must either change or explicitly propose a charter amendment. Record the rationale, affected agreements, migration and recovery consequences, revision and date in a public review. An amendment cannot silently rewrite accepted terms.
 

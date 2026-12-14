@@ -21,6 +21,8 @@ jobs:
         with:
           node-version: 22.22.1
           package-manager-cache: false
+      - run: python3 -m venv .venv
+      - run: .venv/bin/pip install --only-binary=:all: cryptography==46.0.5
+      - run: echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run verify
-      - run: python3 scripts/packet.py

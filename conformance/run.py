@@ -8,7 +8,7 @@ import sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 HERE = Path(__file__).resolve().parent
-V = json.loads((HERE.parent / "exercises/interop/vectors.json").read_text())
+V = json.loads((HERE / "vectors.json").read_text())
 ECHO = ["https://example.invalid/echo/1.0"]
 
 
@@ -70,6 +70,14 @@ def cases():
         part = {"protected": h, "header": {"kid": src + "#key-1"}, "signature": signature}
         return dict(reply, sender=enc(public), wire=dump(dict(payload=p, signatures=[part])))
 
+    for alias in [".0", "e0", ".00000000000001"]:
+        yield "timestamp " + alias, signed(dump(msg).replace(
+            '"created_time":' + str(msg["created_time"]), '"created_time":' + str(msg["created_time"]) + alias)), None
+    yield "invalid deadline", dict(reply, deadline=str(reply["deadline"])), None
+    yield "unexpected correlation", dict(request, expected=q["id"]), None
+    yield "4096 bytes", dict(reply, wire=reply["wire"].ljust(4096)), ECHO
+    yield "duplicate outer", dict(reply, wire='{"payload":"x",' + reply["wire"][1:]), None
+    yield "zero duration", signed(dump(dict(msg, expires_time=msg["created_time"]))), None
     yield "new key", signed(dump(msg)), ECHO
     yield "same keys", dict(signed(dump(dict(msg, to=[src]))), recipient=enc(public)), None
     # The signed ordering of protected header members can vary.
@@ -89,7 +97,7 @@ def cases():
 
 
 def main():
-    command = sys.argv[1:] or [sys.executable, str(HERE / "reader.py")]
+    command = sys.argv[1:] or [sys.executable, str(HERE.parent / "src/reader.py")]
     failures = []
     for count, (label, data, protocols) in enumerate(cases(), 1):
         expected = {"accepted": False} if protocols is None else {"accepted": True, "protocols": protocols}

@@ -1,4 +1,4 @@
-# Trial 05 · Player Mail
+# Player Mail
 
 A fictional arrival triggers a pull for a public greeting. The browser plays both roles with fresh Ed25519 keys. No game client, wallet, chain, external message service or private inbox is involved. Reloading discards the keys.
 
@@ -6,7 +6,7 @@ The [draft](../SPECIFICATION.md) defines the echo fixture. This separate applica
 
 ## Explore the exchange
 
-Open **First-Signal.html** beside **Terminal-59.html** in the offline review packet, or run `npm run export` after [installation](../docs/development.md). Use a current browser that supports Ed25519 in Web Crypto.
+Open **First-Signal.html** from the build directory, or run `npm run export` after [installation](../QUICKSTART.md). Use a current browser that supports Ed25519 in Web Crypto.
 
 1. Choose a fictional station. Compare the greeting and service labels between **Rider** and **Agent**.
 2. Open **Builder** and select each of the four signed packets. Expand the envelope to inspect the original JWS.

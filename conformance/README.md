@@ -17,8 +17,8 @@ Replace the command after `run.py` with your own reader. The runner starts a fre
 | `kind` | `queries` or `disclose` |
 | `expected`, `deadline` | Only on disclose. Original question ID and exact latest allowable expiry |
 
-A valid request returns `{"accepted":true,"protocols":[]}`. A valid disclosure returns the same shape with the verified protocol URI strings, possibly none. All invalid inputs return `{"accepted":false}`. Output no other fields. The three [captured examples](../exercises/interop/vectors.json) are tested alongside newly signed variants. No private test keys ship with the repository.
+A valid request returns `{"accepted":true,"protocols":[]}`. A valid disclosure returns the same shape with the verified protocol URI strings, possibly none. All invalid inputs return `{"accepted":false}`. Output no other fields. The three [captured examples](vectors.json) are tested alongside newly signed variants. No private test keys ship with the repository.
 
-[Python reader](reader.py) · [JavaScript reader](reader.mjs) · [Shared browser verifier](../demo/wire.js) · [Case generator](run.py)
+[Python reader](../src/reader.py) · [JavaScript reader](reader.mjs) · [Shared browser verifier](../src/wire.js) · [Case generator](run.py)
 
-The command tests the codec only. Run [Trial 02](../exercises/interop/README.md) for durable retry and HTTPS exercises and [Trial 04](../exercises/lights/README.md) for handover. The public greeting uses disposable browser memory only.
+This tests the codec only. Run the [exchange exercise](../QUICKSTART.md) to test durable retries and HTTPS.

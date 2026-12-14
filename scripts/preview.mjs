@@ -1,11 +1,11 @@
 // Repository social card. Reuse the terminal's original procedural artwork.
 import { chromium } from 'playwright-core'
 import { mkdirSync, readFileSync, statSync } from 'node:fs'
-import { orbit } from '../terminal/orbit.js'
+import { orbit } from '../demo/orbit.js'
 
 mkdirSync('build', { recursive: true })
 const path = 'build/STILLCHORD-preview.png'
-const logo = readFileSync('terminal/index.html', 'utf8').match(/<svg .*?<\/svg>/)[0]
+const logo = readFileSync('demo/index.html', 'utf8').match(/<svg .*?<\/svg>/)[0]
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
   chromiumSandbox: true,
