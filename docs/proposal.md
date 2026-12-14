@@ -2,6 +2,8 @@
 
 **Discussion draft for Frontier builders · 14 December 2026**
 
+The [charter](principles.md) sets the design requirements. The [roadmap](../ROADMAP.md) explains what evidence would establish independence from the original developers. The protocol details below remain open for review.
+
 ## Decision requested
 
 Can we agree on the smallest message that lets a Rider and an independently built agent discover the same service at a player-run market? A TypeScript client and a separately written Python reader agree on the [draft notice profile](notice-profile.md). We need another builder to test that agreement against an independently resolved source. See the [terminology audit](terminology.md) for the Cycle 8 naming boundary.

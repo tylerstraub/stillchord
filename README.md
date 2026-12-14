@@ -8,6 +8,8 @@ A market operator leaves one public notice. A Rider sees how to trade. An agent 
 
 [Read the proposal](docs/proposal.md) · [Inspect the evidence](docs/viability.md) · [Browse the documentation](docs/README.md) · [Alpha notes](CHANGELOG.md)
 
+**Our goal is to make ourselves optional.** Two independent participants should be able to finish a delivery or recover an abandoned order while the original developers are offline. The alpha still relies on a local coordinator. Read the [ten principles](docs/principles.md) and the [roadmap to independent operation](ROADMAP.md).
+
 ## [Launch Terminal 59](https://tylerstraub.github.io/stillchord/)
 
 Try the [interactive demo](https://tylerstraub.github.io/stillchord/) in your browser. For offline use, open **Terminal-59.html** in the review packet. To build it from source, use Node 22.22.1 and npm.

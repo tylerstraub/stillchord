@@ -45,6 +45,8 @@ The [validator](../src/notice.ts) uses a deliberately narrow draft profile. It r
 
 ## Sequence for chain work
 
+Use the [roadmap](../ROADMAP.md) for milestone order and acceptance criteria. The environments below describe where to run individual checks.
+
 [First Contact](localnet.md) passed steps 1 and 2 for a standalone bulletin using CLI writes and a TypeScript reader. The following plan also covers future Frontier binding and SDK writes, which remain open.
 
 1. **Move unit tests.** Pin a compatible Sui CLI and world-contract revision after checking the [Frontier environment instructions](https://docs.evefrontier.com/quickstart/environment-setup). Use [sui move test](https://move-book.com/reference/unit-testing/) with a test-only assembly authority and controlled clock. Test creation, update, concurrent stale writes, transfer away and back, and expiry. Include an expected revision on updates. Keep the simulated authority out of deployable code.

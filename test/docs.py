@@ -2,7 +2,15 @@
 from pathlib import Path
 import re
 
-pages = [Path("README.md"), Path("CONTRIBUTING.md"), Path("SECURITY.md"), Path("CHANGELOG.md"), *Path("docs").glob("*.md"), *Path("exercises").rglob("README.md")]
+pages = [
+    Path("README.md"),
+    Path("ROADMAP.md"),
+    Path("CONTRIBUTING.md"),
+    Path("SECURITY.md"),
+    Path("CHANGELOG.md"),
+    *Path("docs").glob("*.md"),
+    *Path("exercises").rglob("README.md"),
+]
 errors = []
 links = 0
 for page in pages:

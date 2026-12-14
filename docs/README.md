@@ -6,6 +6,7 @@ Start with the [builder walkthrough](review.md) for the market encounter. The [p
 
 | I want to… | Read | Inspect |
 | --- | --- | --- |
+| Understand what must work without the founders | [Ten principles](principles.md) | [Roadmap and outage test](../ROADMAP.md) |
 | Build a compatible notice reader | [Notice profile](notice-profile.md) | [Example](../examples/market-notice.json) and [reader cases](../examples/reader-cases.json) |
 | Understand authority during an outage | [Assignment guarantees](assignment.md) | [Lease rules](../src/assignment.ts) and [shared work](../src/board.ts) |
 | Review private mail and escrow | [Relay trials](../exercises/relay/README.md) | [Envelope](../src/whisper.ts) and [ledger](../src/accord.ts) |

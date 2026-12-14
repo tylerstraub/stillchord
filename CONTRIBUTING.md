@@ -10,6 +10,14 @@ A useful first contribution is a case where two readers disagree. Pick a fiction
 
 For ordinary feedback, open an issue with a small synthetic example. For sensitive findings use the [private reporting guidance](SECURITY.md).
 
+## Review a protocol change
+
+Use the [charter](docs/principles.md) and [roadmap](ROADMAP.md) when proposing a new dependency or change to authority. Include answers to three questions.
+
+1. Which principles does the change affect, and who gains the power to authorize, block or redirect an operation?
+2. If that party disappears, how does an independent client continue or recover an existing agreement?
+3. What failure did you reproduce, and which parts still rely on a simulation?
+
 ## Change the code
 
 1. Start from the [developer guide](docs/development.md). Use Node 22.22.1, Python 3 and Chrome on Linux for the full suite.
