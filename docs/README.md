@@ -1,11 +1,14 @@
 # Reading guide
 
-Start with the [builder walkthrough](review.md) for the market encounter. The [proposal](proposal.md) follows that encounter from a public greeting to a freight agreement.
+For the current direction, start with [First Signal](first-signal.md) and the [interoperability results](../exercises/first-signal/README.md).
+
+For the original alpha, start with the [builder walkthrough](review.md) for the market encounter. The [proposal](proposal.md) follows that encounter from a public greeting to a freight agreement.
 
 ## Choose a question
 
 | I want to… | Read | Inspect |
 | --- | --- | --- |
+| Evaluate the smallest peer exchange | [First Signal draft](first-signal.md) | [Protocol comparison](protocol-comparison.md) and [decoded examples](../examples/first-signal.json) |
 | Understand what must work without the founders | [Ten principles](principles.md) | [Roadmap and outage test](../ROADMAP.md) |
 | Build a compatible notice reader | [Notice profile](notice-profile.md) | [Example](../examples/market-notice.json) and [reader cases](../examples/reader-cases.json) |
 | Understand authority during an outage | [Assignment guarantees](assignment.md) | [Lease rules](../src/assignment.ts) and [shared work](../src/board.ts) |

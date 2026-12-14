@@ -17,6 +17,7 @@
     "test:live": "npm run build --silent && node test/live.mjs",
     "exercise": "npm run build --silent && node exercises/last-light/replay.mjs",
     "false-dawn": "npm run build --silent && node exercises/false-dawn/replay.mjs",
+    "first-signal": "python3 exercises/first-signal/trial.py",
     "listener": "npm run build --silent && node exercises/listener/compare.mjs",
     "blackout": "npm run build --silent && node exercises/blackout/replay.mjs",
     "whisper": "npm run build --silent && node exercises/relay/whisper.mjs",

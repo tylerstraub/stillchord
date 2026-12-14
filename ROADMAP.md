@@ -6,6 +6,28 @@ Our finish line is a live exercise. Two independent operators, including one usi
 
 The [ten principles](docs/principles.md) are adopted. **The independence test is still open.** Progress depends on evidence. There are no promised launch dates.
 
+## First Signal trials
+
+We’re starting with the smallest part of the independence goal. Can two tools agree on a service’s advertised capabilities while the founders are offline? These trials inform the milestones below. They leave the [charter](docs/principles.md) unchanged.
+
+| Trial | Evidence required | Status |
+| --- | --- | --- |
+| [01 · Local exchange](exercises/first-signal/README.md) | Swap Python and Node roles, verify signed replies, reject invalid deliveries and recover a lost answer after restart. | Passed locally with supplied contacts and one test harness. |
+| 02 · Independent implementation | Exchange a signed query and disclosure with a separately maintained DIDComm implementation. Record any custom code, unsupported fields and replay behavior. | Next |
+| 03 · The cost of a signal | Compare existing authority evidence, a minimal binding and an indexed directory. Measure registration, rotation and recovery costs on Localnet. | Proposed |
+| 04 · Lights out | Remove the preferred indexer, sponsor and founder services. Start a fresh client, change authority and record what still works or stops safely. | Proposed |
+| 05 · Player mail | Show a Rider a public greeting and an agent the corresponding capabilities from the same verified service. Label simulated arrival explicitly. | Proposed |
+
+Before selecting a format, invite another builder to attempt the exchange from published instructions alone. Record setup effort and every dependency on the founding team.
+
+### Who pays for discovery and recovery?
+
+Aim for zero on-chain writes per greeting, capability lookup or ordinary message. Account separately for hosting, data access and any registration or key updates. First test whether existing authority evidence can eliminate a new Move package.
+
+- **Finding a service.** Let competing indexers search and rank results. Given a trusted reference, test whether a fresh client can check current authority directly through [Sui data access](https://docs.sui.io/develop/accessing-data). Compare the storage and update costs of maintaining equivalent search data on chain. Record what becomes unavailable when search disappears.
+- **Paying for writes.** [Sponsorship](https://docs.sui.io/develop/transaction-payment/sponsor-txn) shifts a transaction’s gas cost to the sponsor. Record the payer, computation, storage, rebates and net [gas cost](https://docs.sui.io/develop/transaction-payment/gas-in-sui) per operation. Separate fixed setup from the cost of each additional visitor. Localnet figures cannot predict live prices.
+- **Losing a sponsor.** Test a player with no SUI, a replacement sponsor and a self-funded caller separately. Identify who can submit an overdue refund and who pays. If nobody can fund it, report recovery as pending even when late payment is already blocked.
+
 ## Where we stand
 
 | Capability | Evidence today | Dependency to remove or verify |
@@ -18,7 +40,7 @@ The [ten principles](docs/principles.md) are adopted. **The independence test is
 
 ## Sequence
 
-Start with service identity. Shared work and private mail can then progress in parallel. Escrow follows shared authority. Bring those paths together for the independent network trial. Research Frontier integration throughout, and keep its results separate.
+The broader milestones start with service identity. Shared work and private mail can then progress in parallel. Escrow follows shared authority. Bring those paths together for the independent network trial. Research Frontier integration throughout, and keep its results separate.
 
 | Milestone | Evidence required to advance |
 | --- | --- |

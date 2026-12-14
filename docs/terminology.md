@@ -89,6 +89,7 @@ The exercise labels parent, module, Ember and Cobalt are fictional lookup keys. 
 
 | Name | Where it belongs |
 | --- | --- |
+| [First Signal](first-signal.md) | Proposed interoperability experiment. Its `hello` operation is a design example. Neither name implies a Frontier feature. |
 | Beacon | The standalone Move bulletin. A notice is its current public content. |
 | Whisper | Local encrypted correspondence. The browser Inbox displays public notices only. |
 | Accord | Local freight agreement simulator and a narrower test-only Move model. |

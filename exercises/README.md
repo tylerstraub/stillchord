@@ -4,6 +4,7 @@ Run commands from the repository root after [installation](../docs/development.m
 
 | Question | Exercise | Command |
 | --- | --- | --- |
+| Can two languages discover and verify a peer response? | [First Signal Trial 01](first-signal/README.md) | `npm run first-signal` (Python cryptography required) |
 | Can an old notice return after handover? | [Last Light](last-light/README.md) | `npm run exercise` |
 | Can another reader interpret the same records? | [Listener](../docs/notice-profile.md) | `npm run listener` |
 | Which of two markets can issue a lease? | [False Dawn](false-dawn/README.md) | `npm run false-dawn` |
