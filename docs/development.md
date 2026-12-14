@@ -56,9 +56,9 @@ The network stages require separate authorization for deployment and signing. No
 
 ## Interactive GitHub Pages demo
 
-Run `npm run pages` to prepare `build/pages/`. The site consists of the portable Terminal 59 demo as `index.html` and the license as `LICENSE.txt`. All six fictional stations, the Rider and Agent views, search, filters and saved flags run in the browser. The fixture clock starts when the page opens. Saved flags use browser storage on the site origin. There is no wallet connection, live feed or settlement service.
+Run `npm run pages` with Chrome installed to prepare `build/pages/`. The site includes the demo with social sharing metadata, `preview.png` and `LICENSE.txt`. For a fork, update the project URL in `scripts/pages.mjs` before deploying. All six fictional stations, the Rider and Agent views, search, filters and saved flags run in the browser. The fixture clock starts when the page opens. Saved flags use browser storage on the site origin. There is no wallet connection, live feed or settlement service.
 
-For a public release, select **GitHub Actions** under the repository’s **Settings → Pages**. From **Actions → Publish Terminal 59**, manually run the [Pages workflow](../.github/workflows/pages.yml) on `main`. Pushes alone never trigger deployment. The build runs the Node tests before uploading the two files. The deploy job uses the GitHub Pages environment. See [GitHub’s Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+For a public release, select **GitHub Actions** under the repository’s **Settings → Pages**. From **Actions → Publish Terminal 59**, manually run the [Pages workflow](../.github/workflows/pages.yml) on `main`. Pushes alone never trigger deployment. The build runs the verification suite before uploading the three files. The deploy job uses the GitHub Pages environment. See [GitHub’s Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 
 ## Release assets
 

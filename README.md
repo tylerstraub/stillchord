@@ -8,9 +8,9 @@ A market operator leaves one public notice. A Rider sees how to trade. An agent 
 
 [Read the proposal](docs/proposal.md) · [Inspect the evidence](docs/viability.md) · [Browse the documentation](docs/README.md) · [Alpha notes](CHANGELOG.md)
 
-## Try Terminal 59
+## [Launch Terminal 59](https://tylerstraub.github.io/stillchord/)
 
-If you have the review packet, open **Terminal-59.html**. From source, use Node 22.22.1 and npm.
+Try the [interactive demo](https://tylerstraub.github.io/stillchord/) in your browser. For offline use, open **Terminal-59.html** in the review packet. To build it from source, use Node 22.22.1 and npm.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund

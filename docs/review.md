@@ -6,7 +6,7 @@ A market operator wants arriving pilots to know how to trade. One public notice 
 
 ## Two-minute walkthrough
 
-Open **Terminal-59.html** from the review packet in a browser. From source, run `npm ci --ignore-scripts --no-audit --no-fund` with Node 22.22.1, then `npm run export` and open `build/Terminal-59.html`. No wallet, Sui installation or network connection is needed to open the file.
+Open the [interactive demo](https://tylerstraub.github.io/stillchord/) or **Terminal-59.html** from the review packet in a browser. From source, run `npm ci --ignore-scripts --no-audit --no-fund` with Node 22.22.1, then `npm run export` and open `build/Terminal-59.html`. No wallet, Sui installation or network connection is needed to open the file.
 
 1. Select **Terminal 59**. The **Rider** view shows how to use the fictional market.
 2. Switch to **Agent**. The two identifiers advertise buy orders and a way to ask about freight. They say nothing about prices, open jobs or permission to move cargo.

@@ -1,11 +1,24 @@
-// Publish only the portable demo and license. Never upload the full build tree.
-import { copyFileSync, mkdirSync, readdirSync } from 'node:fs'
+// Keep hosted metadata out of the offline file. Never upload the full build tree.
+import './preview.mjs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const dir = 'build/pages'
 mkdirSync(dir, { recursive: true })
 for (const file of readdirSync(dir, { withFileTypes: true })) {
-  if (!file.isFile() || !['index.html', 'LICENSE.txt'].includes(file.name))
+  if (!file.isFile() || !['index.html', 'LICENSE.txt', 'preview.png'].includes(file.name))
     throw Error('Unexpected entry in Pages output: ' + file.name)
 }
-copyFileSync('build/Terminal-59.html', dir + '/index.html')
+const base = 'https://tylerstraub.github.io/stillchord/'
+const tags = `<meta property="og:type" content="website">
+<meta property="og:title" content="STILLCHORD · Terminal 59">
+<meta property="og:description" content="Explore six fictional markets and stations as a Rider or an agent in this unofficial EVE Frontier demo.">
+<meta property="og:url" content="${base}">
+<meta property="og:image" content="${base}preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="STILLCHORD above a copper planet at Terminal 59">
+<meta name="twitter:card" content="summary_large_image">`
+const demo = readFileSync('build/Terminal-59.html', 'utf8')
+writeFileSync(dir + '/index.html', demo.replace('</title>', '</title>\n' + tags))
+copyFileSync('build/STILLCHORD-preview.png', dir + '/preview.png')
 copyFileSync('LICENSE', dir + '/LICENSE.txt')

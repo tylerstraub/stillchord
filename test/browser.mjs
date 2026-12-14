@@ -75,6 +75,8 @@ try {
   await page.goto(project)
   await page.waitForSelector('#detail:visible')
   assert.equal(await page.textContent('#state'), 'Demo feed')
+  assert.match(await page.getAttribute('link[rel="icon"]', 'href'), /^data:image\/svg\+xml,/)
+  assert.match(await page.getAttribute('meta[property="og:image"]', 'content'), /\/stillchord\/preview\.png$/)
   assert.equal(await page.locator('.row').count(), 6)
   await click('#views button:last-child')
   assert.ok(JSON.parse(await page.textContent('pre')).services.includes('freight.inquiries'))
