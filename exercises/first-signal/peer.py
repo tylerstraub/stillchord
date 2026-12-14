@@ -102,6 +102,7 @@ def unpack(wire):
     decode(ident, 16)
     if ref is not None:
         decode(ref, 16)
+        check(ref != ident)
     check(type(start) is int and type(end) is int and 0 <= start <= now < end <= start + 300, "time")
     check(m["realm"] == realm and m == payload(peer, me, ident, start, end, realm, op, body, ref), "binding")
     check(op in ("hello", "example.echo"), "unsupported")
@@ -174,6 +175,13 @@ def run():
         fresh = Ed25519PrivateKey.generate()
         with open("seed", "xb", opener=lambda p, f: os.open(p, f, 0o600)) as f:
             f.write(fresh.private_bytes_raw())
+        with sqlite3.connect("state") as state:
+            state.executescript("""
+                CREATE TABLE pending(scope,id,op,deadline,PRIMARY KEY(scope,id));
+                CREATE TABLE seen(scope,id,wire,reply,PRIMARY KEY(scope,id));
+                CREATE TABLE clock(last INTEGER);
+                INSERT INTO clock VALUES(0);
+            """)
         return dict(key=encode(fresh.public_key().public_bytes_raw()))
     global key, me, peer, scope, db, header
     key = Ed25519PrivateKey.from_private_bytes(Path("seed").read_bytes())
@@ -182,14 +190,17 @@ def run():
     scope = compact([mode, me, peer, realm])
     header = (dict(alg="Ed25519", typ="stillchord-fs0+jwt") if mode == "jwt"
               else dict(typ="application/didcomm-signed+json", alg="EdDSA"))
-    db = sqlite3.connect("state")
-    db.executescript("""
-        CREATE TABLE IF NOT EXISTS pending(scope,id,op,deadline,PRIMARY KEY(scope,id));
-        CREATE TABLE IF NOT EXISTS seen(scope,id,wire,reply,PRIMARY KEY(scope,id));
-    """)
+    check(Path("state").is_file(), "missing-state")
+    db = sqlite3.connect("file:state?mode=rw", uri=True)
     with db:
         db.execute("BEGIN IMMEDIATE")
-        return exchange()
+        check(now >= db.execute("SELECT last FROM clock").fetchone()[0], "time")
+        result = exchange()
+        db.execute("UPDATE clock SET last=?", (now,))
+        if cfg.get("crashBeforeCommit"):
+            os._exit(77)
+        return result
+
 
 
 cfg = json.load(sys.stdin)

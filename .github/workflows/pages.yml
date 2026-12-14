@@ -1,4 +1,4 @@
-name: Publish Terminal 59
+name: Publish First Signal and Terminal 59
 
 on:
   workflow_dispatch:

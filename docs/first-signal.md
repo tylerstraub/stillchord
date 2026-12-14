@@ -4,11 +4,15 @@
 
 Can two independently written clients learn what the other supports and exchange one verifiable reply while the founding team is offline?
 
+For implementation, use the [current DIDComm draft](../SPECIFICATION.md). This document preserves the design alternatives, including the compact JWT comparison.
+
 **Proposed decision.** Ask one question, “What do you support?” Try [DIDComm Discover Features](https://didcomm.org/discover-features/2.0/) first. Compare it with the compact `hello` example below. Let builders define everything their applications can do after that. If existing clients can already exchange the question reliably, publish only the conventions and tests they need.
 
 [Comparative research](protocol-comparison.md) · [Decoded examples](../examples/first-signal.json) · [Charter](principles.md)
 
 **[Trial 01 results](../exercises/first-signal/README.md)** · Two local implementations exchanged signed DIDComm and compact JWT messages. Start with Discover Features for the next independent integration. Keep the compact profile as a size comparison.
+
+[Trial 02](../exercises/interop/README.md) adds a [DIDComm profile](../exercises/interop/profile.md) and [signed examples](../exercises/interop/vectors.json). [Trial 03](../exercises/cost/README.md) measures optional binding costs.
 
 ## One encounter
 
@@ -90,4 +94,4 @@ Give two builders only this document, public test vectors and independently auth
 - Remove any optional directory. Replace the endpoint using an independently authenticated contact update. A missing route must produce uncertainty. A different key needs fresh independent evidence.
 - Run the same cases against both candidates in the [comparison](protocol-comparison.md), starting with DIDComm. Record dependencies, bytes, requests, persistent state and author effort. Prefer the existing protocol if it meets the same tests with equal or less integration work.
 
-The [examples](../examples/first-signal.json) are decoded illustrations. They contain no signatures. Trial 01 signs fresh messages at runtime. Reusable signed vectors, independently operated transport and measured adoption costs are outstanding. No claim of compatibility with A2A, DIDComm, Nostr, Sui wallets or Frontier follows from this draft.
+The [examples](../examples/first-signal.json) are decoded illustrations. They contain no signatures. Trial 01 signs fresh messages at runtime. Reusable DIDComm vectors are available from Trial 02. Independently operated transport and measured adoption costs remain open. No claim of compatibility with A2A, DIDComm, Nostr, Sui wallets or Frontier follows from this draft.

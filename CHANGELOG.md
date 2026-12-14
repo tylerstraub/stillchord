@@ -1,10 +1,15 @@
 # Release notes
 
-## Unreleased · First Signal · 14 December 2026
+## 0.2.0-alpha.1 · First Signal · Review candidate · 14 December 2026
+
+- [Player Mail](demo/README.md) adds an offline browser exchange. The proposed Pages site keeps the earlier demo at `Terminal-59.html`.
+- The [discovery draft](SPECIFICATION.md) and [conformance runner](conformance/README.md) target DIDComm signed discovery with Python and JavaScript examples. The profile draft and software use separate versions.
+- [Local evidence](docs/candidate.md) covers third-party packing, sponsorship, outages, handovers, browser faults and six supervised reviews. Fresh genesis tests and fixed-clock examples cannot establish live Frontier integration.
+- Start with new disposable test stores. The experimental peer schemas now record the last admitted time. There is no migration for old test databases.
 
 - [Proposal 002](docs/first-signal.md) separates signed capability discovery from market rules, freight and settlement. The [comparison](docs/protocol-comparison.md) considers reuse of existing standards.
 - [Trial 01](exercises/first-signal/README.md) compares DIDComm, compact JWT and an A2A control. Both signed implementations now reject a genuine reply delivered against the wrong pending question.
-- The [roadmap](ROADMAP.md) adds independent implementation, gas sponsorship, indexer availability, outage and public greeting trials. Terminal 59, the alpha notice format and the adopted charter remain unchanged.
+- The [roadmap](ROADMAP.md) distinguishes these local trials from the open shared-network goal. The original notice format and adopted charter remain unchanged.
 
 ## 0.1.0-alpha.1 · First review candidate
 

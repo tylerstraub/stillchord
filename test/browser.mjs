@@ -63,13 +63,13 @@ try {
   assert.match(await page.textContent('#body'), /three notes/)
   // Serve the actual Pages artifact at a project subpath, entirely in memory.
   await page.context().setOffline(false)
-  const project = 'https://example.invalid/stillchord/'
+  const project = 'https://example.invalid/stillchord/Terminal-59.html'
   const requests = []
   await page.route('**/*', async (route) => {
     const url = route.request().url()
     requests.push(url)
     if (url !== project) return route.abort()
-    await route.fulfill({ path: 'build/pages/index.html', contentType: 'text/html' })
+    await route.fulfill({ path: 'build/pages/Terminal-59.html', contentType: 'text/html' })
   })
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto(project)

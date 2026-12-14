@@ -94,6 +94,7 @@ The exercise labels parent, module, Ember and Cobalt are fictional lookup keys. 
 | Whisper | Local encrypted correspondence. The browser Inbox displays public notices only. |
 | Accord | Local freight agreement simulator and a narrower test-only Move model. |
 | Chorus | Shared assignments, verification and temporary leases. |
+| Lights Out, Player Mail | Trial names. Player Mail is a public greeting requested on simulated arrival. It makes no claim about in-game mail, proximity detection or live delivery. |
 | First Contact, Correspondence | Earlier Localnet and browser milestones. Terminal 59 is the fictional market. |
 | Last Light, Listener, False Dawn, Blackout | Notice handover, reader comparison, service ambiguity and interruption exercises. |
 | Relay, Voyage, Reprise | The local exercise harness and its two integrated scenarios. Terra identifies the hosted model family used in supervised trials. |

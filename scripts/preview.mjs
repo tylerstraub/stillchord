@@ -22,8 +22,8 @@ try {
     h1 { font-size:100px; letter-spacing:-3px; margin:68px 0 22px }
     p { font-size:36px; line-height:1.35; margin:0; color:#dedbd6 }
     footer { position:absolute; bottom:71px; font-size:18px; color:#b2b7bd }
-    </style><canvas></canvas><main><header>${logo} TERMINAL 59</header>
-    <h1>STILLCHORD</h1><p>Public notices and shared work<br>for Riders and agents.</p>
+    </style><canvas></canvas><main><header>${logo} FIRST SIGNAL</header>
+    <h1>STILLCHORD</h1><p>Signed public greetings<br>for Riders and agents.</p>
     <footer>EVE FRONTIER &nbsp; / &nbsp; COMMUNITY PROTOTYPE</footer></main>`)
   await page.evaluate(orbit, await page.locator('canvas').elementHandle())
   await page.screenshot({ path })

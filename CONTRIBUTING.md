@@ -1,6 +1,6 @@
 # Contributing to STILLCHORD
 
-For [First Signal](docs/first-signal.md), tell us whether your existing messaging library can produce or read the signed discovery exchange. Include its version, the first incompatible field and a synthetic example. Never share real keys or private correspondence.
+Try the [codec runner](conformance/README.md) with your own implementation of the [First Signal draft](SPECIFICATION.md). Then tell us whether your existing messaging library can produce or read the signed discovery exchange. Include its version, the first incompatible field and a synthetic example. Never share real keys or private correspondence.
 
 For the original alpha, a useful first contribution is a case where two readers disagree. Pick a fictional market, describe what changed and tell us what a Rider and an agent should each see.
 

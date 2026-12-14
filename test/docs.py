@@ -4,6 +4,9 @@ import re
 
 pages = [
     Path("README.md"),
+    Path("SPECIFICATION.md"),
+    Path("demo/README.md"),
+    Path("conformance/README.md"),
     Path("ROADMAP.md"),
     Path("CONTRIBUTING.md"),
     Path("SECURITY.md"),

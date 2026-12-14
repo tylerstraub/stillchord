@@ -13,10 +13,10 @@ We’re starting with the smallest part of the independence goal. Can two tools 
 | Trial | Evidence required | Status |
 | --- | --- | --- |
 | [01 · Local exchange](exercises/first-signal/README.md) | Swap Python and Node roles, verify signed replies, reject invalid deliveries and recover a lost answer after restart. | Passed locally with supplied contacts and one test harness. |
-| 02 · Independent implementation | Exchange a signed query and disclosure with a separately maintained DIDComm implementation. Record any custom code, unsupported fields and replay behavior. | Next |
-| 03 · The cost of a signal | Compare existing authority evidence, a minimal binding and an indexed directory. Measure registration, rotation and recovery costs on Localnet. | Proposed |
-| 04 · Lights out | Remove the preferred indexer, sponsor and founder services. Start a fresh client, change authority and record what still works or stops safely. | Proposed |
-| 05 · Player mail | Show a Rider a public greeting and an agent the corresponding capabilities from the same verified service. Label simulated arrival explicitly. | Proposed |
+| 02 · Independent implementation | Exchange a signed query and disclosure with a separately maintained DIDComm implementation. Record any custom code, unsupported fields and replay behavior. | [Local SDK exchange passed](exercises/interop/README.md) · independent operator pending |
+| 03 · The cost of a signal | Compare existing authority evidence, a minimal binding and an indexed directory. Measure registration, rotation and recovery costs on Localnet. | [Local controls measured](exercises/cost/README.md) · Frontier evidence open |
+| 04 · Lights out | Stop the simulated project listing, change controllers and interrupt access to the trusted Localnet node. | [Local checks passed](exercises/lights/README.md) · supplied contact, sponsor tested separately, founder-offline trial open |
+| 05 · Player mail | Compare Rider and Agent views of one greeting signed by a local demo key. | [Browser checks passed](demo/README.md) · simulated arrival |
 
 Before selecting a format, invite another builder to attempt the exchange from published instructions alone. Record setup effort and every dependency on the founding team.
 

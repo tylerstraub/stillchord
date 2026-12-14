@@ -2,6 +2,10 @@
 
 Use Node 22.22.1 and npm. From the repository root, install with `npm ci --ignore-scripts --no-audit --no-fund`. [Exercise commands](../exercises/README.md) cover the local protocol experiments.
 
+## First Signal
+
+Run `npm run export` to produce both offline files. **build/First-Signal.html** uses Web Crypto and works without the experimental SDK. Run `npm run test:mail` with Chrome to verify it. The [codec checks](../conformance/README.md) require Python with cryptography. For the combined local suite install the [separate SDK](../exercises/interop/README.md) and run `npm run candidate`. It includes offline economic calculations, both reference readers, Trials 01 and 02, both browser demos and the review ZIP. It never signs blockchain transactions. Trials 03 and 04 have separate, isolated [Localnet prerequisites](localnet.md).
+
 ## Terminal 59
 
 The terminal shows the same public bulletin as a Rider greeting or an agent payload. Search by service or station, save active notices and inspect who published each revision. Read and saved flags stay in browser storage when available. Saving a notice does not preserve its contents after withdrawal or expiry.
@@ -58,9 +62,9 @@ The network stages require separate authorization for deployment and signing. No
 
 ## Interactive GitHub Pages demo
 
-Run `npm run pages` with Chrome installed to prepare `build/pages/`. The site includes the demo with social sharing metadata, `preview.png` and `LICENSE.txt`. For a fork, update the project URL in `scripts/pages.mjs` before deploying. All six fictional stations, the Rider and Agent views, search, filters and saved flags run in the browser. The fixture clock starts when the page opens. Saved flags use browser storage on the site origin. There is no wallet connection, live feed or settlement service.
+Run `npm run pages` with Chrome installed to prepare `build/pages/`. The site includes First Signal at the root, the earlier `Terminal-59.html`, `preview.png` and `LICENSE.txt`. For a fork, update the project URL in `scripts/pages.mjs` before deploying. In Terminal 59, all six fictional stations, the Rider and Agent views, search, filters and saved flags run in the browser. The fixture clock starts when the page opens. Saved flags use browser storage on the site origin. There is no wallet connection, live feed or settlement service.
 
-For a public release, select **GitHub Actions** under the repository’s **Settings → Pages**. From **Actions → Publish Terminal 59**, manually run the [Pages workflow](../.github/workflows/pages.yml) on `main`. Pushes alone never trigger deployment. The build runs the verification suite before uploading the three files. The deploy job uses the GitHub Pages environment. See [GitHub’s Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+For a public release, select **GitHub Actions** under the repository’s **Settings → Pages**. From **Actions → Publish First Signal and Terminal 59**, manually run the [Pages workflow](../.github/workflows/pages.yml) on `main`. Pushes alone never trigger deployment. The build runs the verification suite before uploading the four files. The deploy job uses the GitHub Pages environment. See [GitHub’s Pages workflow guide](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 
 ## Release assets
 

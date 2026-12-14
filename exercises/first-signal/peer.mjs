@@ -1,12 +1,14 @@
 // One packet per process, private working directory supplied by the trial.
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { CompactSign, GeneralSign, compactVerify, generalVerify } from 'jose';
 
 const c = JSON.parse(readFileSync(0, 'utf8'));
 const { action, mode, peer, realm, now } = c;
+const sdk = process.argv.includes('--external') && mode === 'did'
+  ? await import('../interop/codec.mjs') : null;
 const jwt = mode === 'jwt';
 const discovery = 'https://didcomm.org/discover-features/2.0/';
 const echo = 'https://example.invalid/echo/1.0';
@@ -57,6 +59,8 @@ async function send(key, me, target, ident, exp, op, body, ref) {
       body: hello ? (ref ? { disclosures: body.map(() => disclosure) } : { queries }) : { text: body } };
     if (ref) object.thid = ref;
   }
+  // Use the original signer only to inject JSON with duplicate fields.
+  if (sdk && !c.duplicate) return sdk.pack(object, key);
   let data = JSON.stringify(object);
   if (c.duplicate) data = '{"realm":"old",' + data.slice(1);
   if (jwt) return new CompactSign(Buffer.from(data)).setProtectedHeader(header).sign(key);
@@ -86,10 +90,14 @@ async function read(me) {
   }
   check(equal(parse(bytes(h)), header));
   bytes(sig, 64);
-  bytes(data);
-  const verified = await (jwt ? compactVerify(wire, key, opts) : generalVerify(packet, key, opts))
-    .catch(() => fail('signature'));
-  const m = parse(verified.payload);
+  const m = parse(bytes(data));
+  if (sdk) {
+    const decoded = await sdk.unpack(wire, peer).catch(() => fail('signature'));
+    check(equal(decoded, m), 'binding');
+  } else {
+    await (jwt ? compactVerify(wire, key, opts) : generalVerify(packet, key, opts))
+      .catch(() => fail('signature'));
+  }
   const ref = jwt ? m.reply_to : m.thid;
   if (ref !== undefined) bytes(ref, 16);
   let ident, start, end, op, body;
@@ -119,6 +127,7 @@ async function read(me) {
     }
   }
   bytes(ident, 16);
+  check(ref !== ident);
   check(m.realm === realm, 'binding');
   check([start, end].every(Number.isSafeInteger) && 0 <= start && start <= now && now < end && end <= start + 300, 'time');
   check(op === 'hello' || op === 'example.echo', 'unsupported');
@@ -181,17 +190,25 @@ async function main() {
   if (action === 'init') {
     const { privateKey, publicKey } = generateKeyPairSync('ed25519');
     writeFileSync('seed', privateKey.export({ type: 'pkcs8', format: 'der' }), { flag: 'wx', mode: 0o600 });
+    const state = new DatabaseSync('state');
+    state.exec(`CREATE TABLE seen(scope,id,packet,answer,PRIMARY KEY(scope,id));
+      CREATE TABLE pending(scope,id,exp,op,PRIMARY KEY(scope,id));
+      CREATE TABLE clock(last INTEGER);
+      INSERT INTO clock VALUES(0)`);
+    state.close();
     return { key: publicKey.export({ format: 'jwk' }).x };
   }
   const key = createPrivateKey({ key: readFileSync('seed'), type: 'pkcs8', format: 'der' });
   const me = createPublicKey(key).export({ format: 'jwk' }).x;
   check(me !== peer);
+  check(existsSync('state'), 'missing-state');
   const db = new DatabaseSync('state');
   try {
-    db.exec(`CREATE TABLE IF NOT EXISTS seen(scope,id,packet,answer,PRIMARY KEY(scope,id));
-      CREATE TABLE IF NOT EXISTS pending(scope,id,exp,op,PRIMARY KEY(scope,id));
-      BEGIN IMMEDIATE`);
+    db.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
+    check(now >= db.prepare('SELECT last FROM clock').get().last, 'time');
     const result = await exchange(db, key, me);
+    db.prepare('UPDATE clock SET last=?').run(now);
+    if (c.crashBeforeCommit) process.exit(77);
     db.exec('COMMIT');
     return result;
   } finally {
@@ -203,7 +220,7 @@ try {
   console.log(JSON.stringify(await main()));
 } catch (err) {
   if (err instanceof SyntaxError || err instanceof TypeError) console.log('{"error":"format"}');
-  else if (['format','signature','peer','binding','time','pending','correlation','unsupported','conflict','direction'].includes(err.message))
+  else if (['missing-state','format','signature','peer','binding','time','pending','correlation','unsupported','conflict','direction'].includes(err.message))
     console.log(JSON.stringify({ error: err.message }));
   else throw err;
 }

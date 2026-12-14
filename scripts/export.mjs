@@ -1,4 +1,5 @@
-// Build a portable fixture-only edition. No signing code or network connection.
+// Export both offline demos. Only First Signal signs with ephemeral browser keys.
+import './mail.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFileSync, writeFileSync } from 'node:fs'

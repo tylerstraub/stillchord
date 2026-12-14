@@ -111,7 +111,7 @@ def carrier(responder, contexts):
                     conn.request("GET", CARD)
                 else:
                     path = next(path for path, value in paths.items() if value == mode)
-                    headers = {"Content-Type": MEDIA[mode]}
+                    headers = {"Content-Type": MEDIA[mode], "Accept": MEDIA[mode]}
                     if mode == "a2a":
                         headers["A2A-Version"] = "1.0"
                     conn.request("POST", path, wire.encode(), headers)
@@ -254,20 +254,47 @@ def reroute(a, b, tls):
     print(a.path.name, "->", b.path.name, "did route outage and recovery passed")
 
 
+def interruption(caller, desk, tick):
+    from concurrent.futures import ThreadPoolExecutor
+    q = caller.call("issue", now=tick)
+    try:
+        desk.call("answer", wire=q["wire"], now=tick, crashBeforeCommit=True)
+    except subprocess.CalledProcessError as exc:
+        require(exc.returncode == 77, "wrong crash")
+    else:
+        raise AssertionError("crash hook missed")
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        outcomes = list(pool.map(lambda _: desk.call("answer", wire=q["wire"], now=tick), range(3)))
+    require(sorted(r["status"] for r in outcomes) == ["accepted", "retry", "retry"], "retry race")
+    require(len({r["wire"] for r in outcomes}) == 1, "multiple answers")
+    require(desk.call("answer", wire=q["wire"], now=tick + 1)["status"] == "retry", "late retry")
+    require(desk.call("answer", wire=q["wire"], now=tick).get("error") == "time", "clock rollback")
+    (desk.path / "state").rename(desk.path / "removed")
+    require(desk.call("answer", wire=q["wire"], now=tick).get("error") == "missing-state", "lost state")
+    (desk.path / "removed").rename(desk.path / "state")
+    require(desk.call("answer", wire=q["wire"], now=tick + 2)["status"] == "retry", "restore")
+    print(desk.path.name, "crash, concurrent retries, clock rollback and lost state passed")
+
+
 def main():
+    external = sys.argv[1:] == ["--external"]
+    require(external or not sys.argv[1:], "expected --external or no options")
     with TemporaryDirectory(prefix="first-signal-") as tmp:
         root = Path(tmp)
         tls = contexts(root)
-        node = Peer(root, "node", ["node", "--disable-warning=ExperimentalWarning", str(HERE / "peer.mjs")])
+        node = Peer(root, "node", ["node", "--disable-warning=ExperimentalWarning", str(HERE / "peer.mjs")] + sys.argv[1:])
         python = Peer(root, "python", [sys.executable, str(HERE / "peer.py")])
         third = Peer(root, "other", python.command)
         node.remote, python.remote = python.key, node.key
         for a, b in [(python, node), (node, python)]:
             with carrier(b, tls) as (transfer, url):
-                for mode in ("did", "jwt"):
+                for mode in (["did"] if external else ["did", "jwt"]):
                     print(a.path.name, "->", b.path.name, mode, signed(a, b, third, mode, transfer), flush=True)
-                print(a.path.name, "->", b.path.name, "a2a", unsigned(a, transfer, url), flush=True)
+                if not external:
+                    print(a.path.name, "->", b.path.name, "a2a", unsigned(a, transfer, url), flush=True)
             reroute(a, b, tls)
+        interruption(python, node, NOW + 2)
+        interruption(node, python, NOW + 5)
 
 
 if __name__ == "__main__":

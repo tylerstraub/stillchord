@@ -12,6 +12,9 @@ In private, identify the version, affected component, expected guarantee and obs
 
 | Component | Boundary |
 | --- | --- |
+| Player Mail | Both endpoints and all keys are simulated in one browser tab. A checked signature authenticates those local bytes. No game identity, confidentiality, persistent inbox or delivery receipt is provided. |
+| Discovery | Fixture keys and routes are supplied. The Localnet adapter trusts a current full node and a pinned contact. A stale source can conceal a handover. Recheck authorization at execution. |
+| External SDK | Only experimental signed packing and unpacking are tested with the pinned WASM dependency. Application checks remain necessary. Use disposable inputs only. |
 | Terminal 59 | The portable demo embeds fictional snapshots. Saved and read flags use browser storage shared by the site origin. The hosted page is public. Never enter private information. |
 | Beacon | A pinned package, object and network identify one bulletin. Its controller can publish misleading text. A reader must independently establish service identity, freshness and any authority to act. |
 | Whisper | Tests use real cryptographic operations with a simulated key directory. The CLI trusts role labels on one OS account. Metadata remains observable. Revoking access cannot remove plaintext or keys already obtained. |
