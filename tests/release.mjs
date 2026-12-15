@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { dirname, join, isAbsolute, sep } from 'node:path'
 import { gatewayModules } from '../tools/miniflare.mjs'
 import { help } from '../client/args.mjs'
+import { protocol } from '../relay/snapshots.js'
 import { execFileSync } from 'node:child_process'
 
 const read = (path) => readFileSync(path, 'utf8')
@@ -66,12 +67,43 @@ for (const command of [
   assert.ok(read('managed/README.md').includes(command), command)
 }
 const lock = JSON.parse(read('package-lock.json'))
+const { product, wire, local } = JSON.parse(
+  read('stillchord_contract/commands.json'),
+).version
+assert.match(product, /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/)
+assert.equal(wire, protocol, 'gateway wire revision')
+assert.equal(local, 1, 'local request and response envelope')
+assert.equal(JSON.parse(read('package.json')).version, product, 'package.json')
+assert.equal(lock.version, product, 'package-lock.json')
+assert.equal(lock.packages[''].version, product, 'locked root package')
+const pythonVersion = execFileSync(
+  process.platform === 'win32' ? 'python' : 'python3',
+  [
+    '-c',
+    'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])',
+  ],
+  { encoding: 'utf8' },
+).trim()
+assert.equal(pythonVersion, product, 'pyproject.toml')
+for (const path of ['README.md', 'start.md']) {
+  assert.ok(
+    read(path).includes(`/releases/tag/v${product})`),
+    path + ' release pin',
+  )
+}
+for (const ext of ['zip', 'tar.gz']) {
+  const archive = `stillchord-${product}.${ext}`
+  assert.ok(
+    read('start.md').includes(archive),
+    archive + ' onboarding reference',
+  )
+}
 for (const [name, pkg] of Object.entries(lock.packages)) {
   if (!name || pkg.dev) continue
   assert.ok(pkg.integrity && !pkg.hasInstallScript, name)
 }
 console.log(
-  'PASS source entry point, locked runtime dependencies and ' +
+  `PASS STILLCHORD ${product} manifests, source entry point, locked runtime dependencies and ` +
     guides.size +
     ' linked guides',
 )

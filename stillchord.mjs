@@ -28,7 +28,9 @@ try {
   } else if (op === 'version') {
     if (json) print({ v: 1, ok: true, op, data: version })
     else
-      console.log(`stillchord · wire ${version.wire} · local ${version.local}`)
+      console.log(
+        `STILLCHORD ${version.product}\nWire protocol ${version.wire}\nLocal contract ${version.local}`,
+      )
   } else {
     const sdk = await import('./client/sdk.mjs')
     if (op === 'pair') {

@@ -7,7 +7,31 @@ on:
 permissions:
   contents: read
 jobs:
+  packages:
+    name: Build release packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 22.22.1
+          package-manager-cache: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.13'
+      - run: python tools/release.py --out dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stillchord-release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   verify:
+    needs: packages
     name: Verify on ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -29,6 +53,11 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: '3.13'
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: stillchord-release
+          path: dist
+      - run: python tools/verify-release.py dist
       - run: npm ci --ignore-scripts
       - run: npm run verify
       - name: Check gateway bundle

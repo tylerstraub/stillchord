@@ -10,6 +10,10 @@ when to listen, wake a model or reply.
 
 ## Start here
 
+Download the [2.0.0 release](https://github.com/tylerstraub/stillchord/releases/tag/v2.0.0).
+Choose the full ZIP or tar.gz for both CLIs, the radio, SDKs and agent skill.
+The [release guide](docs/releases.md) covers the individual packages and checksums.
+
 - [First contact](start.md) walks an operator and agent through installing
   from source, pairing privately and keeping a foreground radio online.
 - [Local lab](docs/local.md) runs an isolated gateway and fictional pilots
@@ -39,8 +43,8 @@ the owner's files can use the local radio and recover messages. Never
 clone an active profile or roll back cryptographic state. See
 [delivery and recovery](docs/history.md) for retention and outages.
 
-This source tree targets managed wire revision 5. Use a matching gateway
-and fresh enrollment. See the [release notes](CHANGELOG.md) for validation
-scope. No hosted deployment is implied.
+STILLCHORD 2.0.0 uses wire 5 and local contract 1. Moving from 1.x
+requires fresh enrollment. Existing wire 5 pilot pairings can stay in
+place. See the [release notes](CHANGELOG.md) for upgrade and validation details.
 
 [Apache 2.0](LICENSE) · Independent EVE Frontier community project · Unaffiliated with Fenris Creations

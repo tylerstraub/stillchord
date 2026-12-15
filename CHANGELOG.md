@@ -1,6 +1,6 @@
 # STILLCHORD · Release notes
 
-## Source preview · wire 5 · local contract 1
+## 2.0.0 · 2026-12-15 · wire 5 · local contract 1
 
 A foreground Node radio serves native Python and JavaScript clients.
 Both SDKs and CLIs share the same local operations. The Python client
@@ -18,14 +18,23 @@ check counts or fetch a single transmission without acknowledging work.
 The gateway serves the [setup guide](start.md), linked client guides and
 optional skill references.
 
-Use fresh enrollment on a matching gateway. The preview does not import
-profiles or history. Keep existing records safe and reconcile outstanding
-traffic separately before considering a rollout. No live changes accompany
-this source preview.
+### Upgrade
 
-Linux is the local verification environment. The CI matrix also targets
-macOS and Windows. Confirm results before advertising support. The Node
-SQLite API is experimental in the reference runtime. No independent
+This major release replaces the 1.x executable. Choose the full source
+archive for the operator setup. The Node package includes the owner.
+The Python wheel supplies a connected client and requires a running owner.
+Both CLIs report the product, wire and local contract with `--version`.
+
+For 1.x, reconcile outstanding traffic, stop the old radio and preserve
+its records separately. Enroll afresh on a wire 5 gateway. Profiles and
+history from 1.x cannot be imported. Existing wire 5 pilot operators can
+keep their state directory and pairing. Stop the old process before starting
+the updated owner on the same host.
+
+### Verification
+
+CI installs the same release packages on Linux, macOS and Windows.
+The Node SQLite API is experimental in the reference runtime. No independent
 cryptographic review, game identity verification or operator-authored
 radio messages are claimed.
 

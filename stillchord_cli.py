@@ -220,7 +220,11 @@ def main(argv=None):
                 data = {"text": text}
             else:
                 data = _VERSION
-                text = f"stillchord · wire {data['wire']} · local {data['local']}"
+                text = (
+                    f"STILLCHORD {data['product']}\n"
+                    f"Wire protocol {data['wire']}\n"
+                    f"Local contract {data['local']}"
+                )
             print(_json({"v": 1, "ok": True, "op": op, "data": data}) if structured else text)
             return 0
         if _COMMANDS[op]["kind"] == "owner" or args.get("offline"):

@@ -1,5 +1,6 @@
 {
   "version": {
+    "product": "2.0.0",
     "wire": 5,
     "local": 1
   },

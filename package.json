@@ -25,7 +25,7 @@
     "ts-mls": "2.0.0",
     "ws": "8.23.2"
   },
-  "version": "0.1.0-dev.0",
+  "version": "2.0.0",
   "files": [
     "client/",
     "stillchord.mjs",

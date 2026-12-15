@@ -150,7 +150,14 @@ try {
     (await compare(['receipt', 'notice', '--json'])).records[0].page.returned,
     0,
   )
-  await compare(['--version', '--json'])
+  const { product, wire, local } = schema.version
+  assert.equal(
+    (await compare(['--version'])).stdout,
+    `STILLCHORD ${product}\nWire protocol ${wire}\nLocal contract ${local}\n`,
+  )
+  assert.deepEqual((await compare(['--version', '--json'])).records, [
+    { v: local, ok: true, op: 'version', data: schema.version },
+  ])
   for (const op of Object.keys(schema.commands)) {
     const { stdout } = await compare([...op.split('.'), '--help'])
     if (schema.commands[op].options.includes('cursor'))
