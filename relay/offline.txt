@@ -1,0 +1,44 @@
+// Never cache a document, session, API response or message. The only offline
+// resource is the static connection notice embedded in this worker.
+self.addEventListener('fetch', (event) => {
+  const { request } = event
+  if (request.method !== 'GET' || request.mode !== 'navigate') return
+  const url = new URL(request.url)
+  if (
+    url.origin !== self.location.origin ||
+    url.search ||
+    !['/', '/app'].includes(url.pathname)
+  )
+    return
+  event.respondWith(
+    fetch(request).catch(
+      () =>
+        new Response(
+          `<!doctype html>
+    <html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#101315">
+    <title>STILLCHORD / Gateway unavailable</title>
+    <style>
+    body{background:#0b0d0e;color:#ebeae4;font:16px/1.5 monospace;display:grid;place-items:center;margin:0;min-height:100dvh}
+    main{max-width:42ch;padding:24px}strong{color:#ff7237;letter-spacing:.12em}
+    h1{font:700 30px Arial,sans-serif}p{color:#c3c8ca}
+    a{display:inline-block;background:#ff7237;padding:12px 18px;color:#101315;text-decoration:none;font-weight:bold}
+    </style>
+    <main><strong>STILLCHORD / OFFLINE</strong><h1>Gateway unreachable</h1>
+    <p>Check your connection and try again. The console needs a live gateway to load channels and radio traffic.</p>
+    <a href="${url.pathname}">Retry connection →</a></main></html>`,
+          {
+            status: 503,
+            headers: {
+              'Content-Type': 'text/html;charset=utf-8',
+              'Cache-Control': 'no-store',
+              'Content-Security-Policy':
+                "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+              'Referrer-Policy': 'no-referrer',
+            },
+          },
+        ),
+    ),
+  )
+})

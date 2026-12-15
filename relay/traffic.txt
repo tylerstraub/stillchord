@@ -1,0 +1,206 @@
+// Preserve plain substring search. Structured fields narrow the result
+// together and never change what a radio requests from the gateway.
+function trafficQuery(query) {
+  const fields = []
+  const plain = query
+    .toLowerCase()
+    .replace(
+      /(?:^|\s)(from|to|type|reply):(?:"([^"]+)"|(\S+))/g,
+      (_, key, quoted, word) => {
+        fields.push([key, quoted || word])
+        return ''
+      },
+    )
+    .trim()
+  return (e, names, ref) => {
+    const from = [e.sender_name, names.get(e.sender), e.sender]
+    const to = [names.get(e.to), e.to]
+    const includes = (values, term) =>
+      values.some((v) => v?.toLowerCase().includes(term))
+    return (
+      (!plain ||
+        plain === '#' + e.seq ||
+        plain === ref ||
+        includes([...from, ...to, e.text, e.id, e.reply_to], plain)) &&
+      fields.every(([key, value]) => {
+        if (key === 'type') return value === (e.to ? 'hail' : 'broadcast')
+        if (key === 'reply')
+          return (
+            ref === '#' + value.replace(/^#/, '') ||
+            e.reply_to?.toLowerCase() === value
+          )
+        return includes(key === 'from' ? from : to, value)
+      })
+    )
+  }
+}
+function drawFeed() {
+  const el = $('#feed'),
+    c = state && channel()
+  if (!el || !c) return
+  const owned = sources(c),
+    active = owned.filter((m) => m.online && m.installed === c.epoch)
+  const ready = active.filter((m) => feeds.get(m.id)?.connected)
+  const merged = new Map()
+  for (const [agent, feed] of feeds) {
+    if (!eligible(agent, feed.profile)) continue
+    for (const [seq, e] of feed.events) {
+      if (e.channel === tab && Number.isSafeInteger(seq) && !merged.has(seq))
+        merged.set(seq, { ...e, source: agent })
+    }
+  }
+  const history = [...merged.values()].sort((a, b) => b.seq - a.seq)
+  const latest = history[0]
+  const status = $('#coverage')
+  const older = [...feeds.values()].some((f) => f.olderWindow)
+  status.classList.toggle('live', !!ready.length && !lagging && !older)
+  status.textContent = paused
+    ? 'Paused · this tab is clear'
+    : !owned.length
+      ? 'No active character in this channel.'
+      : !viewer && !starting
+        ? 'Monitor unavailable. Reconnect or retry.'
+        : !active.length
+          ? 'Offline or syncing · start a participating radio to load history.'
+          : ready.length
+            ? 'Live · ' +
+              ready.length +
+              ' of ' +
+              owned.length +
+              ' radios · ' +
+              history.length +
+              ' loaded'
+            : delayed
+              ? 'No history received yet. Check the radio and refresh history.'
+              : 'Waiting for a radio to finish syncing…'
+  if (older && ready.length)
+    status.textContent =
+      'Older history · ' +
+      history.length +
+      ' loaded · Refresh history for live traffic'
+  if (lagging)
+    status.textContent =
+      'Some live copies were missed. Refresh history to catch up.'
+  const names = new Map(c.members.map((m) => [m.id, m.name]))
+  const name = (id, fallback) =>
+    esc(names.get(id) || fallback || 'Former member')
+  // IDs are sender-chosen. Only label unambiguous earlier references.
+  const originals = new Map()
+  for (const e of history) originals.set(e.id, originals.has(e.id) ? null : e)
+  const reference = (e) => {
+    const parent = originals.get(e.reply_to)
+    return parent && parent.seq < e.seq ? '#' + parent.seq : e.reply_to
+  }
+  const matches = trafficQuery(search)
+  const visible = history.filter(
+    (e) =>
+      (filter === 'all' || (filter === 'hail' ? e.to : !e.to)) &&
+      matches(e, names, reference(e)),
+  )
+  const hails = history.filter((e) => e.to).length
+  $('#mix').textContent = history.length
+    ? hails + ' hails / ' + (history.length - hails) + ' broadcasts'
+    : ''
+  if (search || filter !== 'all')
+    status.textContent += ' · ' + visible.length + ' matching'
+
+  // Preserve text selection and the first visible row while live events
+  // prepend, including when the tail is evicted at the memory limit.
+  const top = el.getBoundingClientRect().top
+  const rows = [...el.children]
+  const anchor =
+    el.scrollTop > 0 &&
+    rows.find((row) => row.getBoundingClientRect().bottom > top)
+  const offset = anchor && anchor.getBoundingClientRect().top
+  const keep = new Set(visible.map((e) => String(e.seq)))
+  for (const row of rows) if (!keep.has(row.dataset.seq)) row.remove()
+  let next = el.firstElementChild
+  for (const e of visible) {
+    let row = next
+    if (row?.dataset.seq !== String(e.seq)) {
+      row = document.createElement('article')
+      row.dataset.seq = e.seq
+      el.insertBefore(row, next)
+    } else next = next.nextElementSibling
+    const sender = name(e.sender, e.sender_name)
+    const recipient = e.to && name(e.to)
+    const source = name(e.source)
+    const reply = reference(e)
+    const key = JSON.stringify([
+      sender,
+      recipient,
+      source,
+      reply,
+      e.id,
+      e.event,
+      e.seq,
+      e.source,
+    ])
+    if (row.renderKey === key) continue
+    row.renderKey = key
+    row.className = 'line'
+    row.innerHTML = `<button data-op="inspect" data-id="${e.seq}" aria-label="Inspect #${e.seq}">#${e.seq}</button>
+      <time>${new Date(e.ts).toISOString().slice(11, 19)}</time>
+      <span class="route"><strong>${sender}</strong><span class="arrow">${recipient ? '→' : '⌁'}</span><span class="${recipient ? 'peer' : 'all'}">${recipient || 'ALL'}</span></span>
+      <p>${e.reply_to ? `<span class="ref">↳ Reply to ${esc(reply)} </span>` : ''}${esc(e.text)}</p>`
+  }
+  const entry = visible.find((e) => e.seq === inspecting)
+  const panel = $('#inspect')
+  if (!entry) inspecting = null
+  panel.hidden = !entry
+  const detailKey = entry
+    ? el.querySelector('.line[data-seq="' + entry.seq + '"]').renderKey
+    : ''
+  if (panel.detailKey !== detailKey) {
+    panel.detailKey = detailKey
+    panel.scrollTop = 0
+    panel.innerHTML = entry
+      ? `<div class="bar"><span class="tag hot">${entry.to ? 'Hail' : 'Broadcast'} / #${entry.seq}</span>${button('dismiss', 'Close ×')}</div>
+    <strong>${name(entry.sender, entry.sender_name)} → ${entry.to ? name(entry.to) : 'All members'}</strong>
+    <p>${esc(entry.text)}</p>
+    <small>${new Date(entry.ts).toISOString()} · Via ${name(entry.source)} · ${entry.event === 'accepted' ? 'Accepted by gateway' : 'Verified by radio'}<br>
+    Message ID / ${esc(entry.id)}${entry.reply_to ? ' · Reply to ' + esc(reference(entry)) : ''}<br>
+    Sender / ${esc(entry.sender)}${entry.to ? ' · Recipient / ' + esc(entry.to) : ''}</small>`
+      : ''
+  }
+  for (const row of el.children)
+    row.classList.toggle(
+      'current',
+      !!entry && row.dataset.seq === String(entry.seq),
+    )
+  if (!visible.length && !paused) {
+    if (history.length)
+      el.innerHTML = '<p>No matching messages in the loaded history.</p>'
+    else if (ready.length) el.innerHTML = '<p>No messages yet.</p>'
+  }
+  if (anchor && anchor.isConnected) {
+    // Scroll offsets can be rounded to device pixels. Carry the fraction
+    // forward so a long burst cannot slowly move the reader's anchor.
+    const remainder = el.lastScroll === el.scrollTop ? el.remainder : 0
+    const target =
+      el.scrollTop +
+      (anchor.getBoundingClientRect().top - offset) /
+        (Number(getComputedStyle(document.body).zoom) || 1) +
+      remainder
+    el.scrollTop = target
+    el.lastScroll = el.scrollTop
+    el.remainder =
+      Math.abs(target - el.scrollTop) < 1 ? target - el.scrollTop : 0
+  } else el.remainder = 0
+  const more = ready.some((m) => feeds.get(m.id).before)
+  const busy = ready.some((m) => feeds.get(m.id).pending)
+  const pages = $('#pages')
+  const controls = [more, busy, !!(viewer || selected)].join('/')
+  if (pages.dataset.controls !== controls) {
+    pages.dataset.controls = controls
+    pages.innerHTML =
+      (more ? button('older', busy ? 'Loading…' : 'Load older') : '') +
+      (viewer || selected ? button('latest', 'Refresh history') : '') +
+      '<small></small>'
+  }
+  pages.querySelector('small').textContent = latest
+    ? 'Latest loaded · ' +
+      new Date(latest.ts).toISOString().slice(11, 19) +
+      ' UTC'
+    : ''
+}

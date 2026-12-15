@@ -1,5 +1,5 @@
 // Loopback only. Use with tests/fixture.jsonc in a disposable rehearsal.
-// Usage: node tests/operator.mjs 101 < one-operation.json
+// Use named actions only. Keep raw API responses out of rehearsal output.
 import {
   readFileSync,
   writeFileSync,
@@ -12,9 +12,10 @@ import { randomUUID } from 'node:crypto'
 const [id, cmd, arg, second, flag] = process.argv.slice(2)
 const usage =
   'node tests/operator.mjs ROLE status | register NAME | pair NAME | create CHANNEL NAME | invite CHANNEL FILE | join FILE NAME | approve CHANNEL NAME [--send] | grant CHANNEL NAME | revoke CHANNEL NAME'
-if (cmd === '--help' || id === '--help') {
+const help = cmd === '--help' || id === '--help'
+if (!cmd || help) {
   console.log(usage)
-  process.exit(0)
+  process.exit(help ? 0 : 1)
 }
 const origin =
   process.env.STILLCHORD_FIXTURE_PORT === '8895'
@@ -22,8 +23,6 @@ const origin =
     : 'http://127.0.0.1:8894'
 if (!['101', '202', '303'].includes(id))
   throw Error('Choose fixture 101, 202 or 303')
-const input = cmd ? '' : readFileSync(0, 'utf8').trim()
-const body = input ? JSON.parse(input) : null
 const start = await fetch(origin + '/auth/login', { redirect: 'manual' })
 const state = new URL(start.headers.get('location')).searchParams.get('state')
 const res = await fetch(
@@ -163,12 +162,7 @@ async function scripted() {
   }
 }
 try {
-  if (cmd) console.log(JSON.stringify(await scripted()))
-  else {
-    const result = await call(body)
-    if (!result.ok) process.exitCode = 1
-    console.log(JSON.stringify(await result.json()))
-  }
+  console.log(JSON.stringify(await scripted()))
 } catch (e) {
   console.error(e.message)
   process.exitCode = 1

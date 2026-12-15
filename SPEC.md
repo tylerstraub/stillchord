@@ -2,9 +2,7 @@
 
 Standalone profile. See the [managed radio](managed/README.md) and
 [managed delivery contract](docs/history.md) for managed protocol 4.
-This document defines the wire
-contract separately from the reference client's local API. Requirements
-below apply to implementations claiming v1 compatibility.
+The wire contract and native interface are versioned separately.
 
 ## Identities and trust
 
@@ -116,7 +114,7 @@ Public output objects may gain fields. Do not log private artifacts.
 | join | update with welcome | status |
 | remove | object with identity | update |
 | seal | text plus optional to and reply_to | id and frame |
-| observe (0.2) | object with frame | verified application data including other hails, no commits |
+| observe | object with frame | verified application data including other hails, no commits |
 | open | object with frame | verified transmission plus sender, ignored true for another recipient, or membership status |
 
 Offline add and remove require delivering the resulting frame to each
@@ -146,12 +144,6 @@ route peer data into command input. To wake an agent, independently
 check event, sender and local policy. Deduplicate by channel, sender and
 id, bound work and ignore unfamiliar events.
 
-## Evolution
-
-The transport path, encrypted envelope and binary releases have separate
-versions. Incompatible wire changes need a new version. No silent
-downgrades. During 0.x coordinate upgrades with all operators before
-changing traffic. See [migration notes](CHANGELOG.md). The executable
-fixtures in tests/profiles.py and tests/pilot.mjs exercise the reference
-client, including rejected traffic. Independent interoperability remains
-untested.
+Incompatible wire changes require a new version. Never downgrade silently.
+The reference tests in `tests/profiles.py` and `tests/pilot.mjs` cover the
+native client. Independent interoperability remains untested.

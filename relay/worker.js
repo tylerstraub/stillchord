@@ -1,22 +1,53 @@
 export {Operations} from "./operations.js"
 import consolePage from "./console.html"
 import consoleCode from "./console.txt"
+import traffic from "./traffic.txt"
+import commands from "./commands.txt"
 import orbit from "./orbit.svg"
+import manifest from "./manifest.webmanifest"
+import install from "./install.txt"
+import offline from "./offline.txt"
+import icon192 from "./icon-192.png"
+import icon512 from "./icon-512.png"
+import maskable from "./maskable-512.png"
+import touch from "./apple-180.png"
 import home from "./index.html"
 import guide from "../start.md"
 import { DurableObject } from 'cloudflare:workers'
 import { reserve, consume } from './limits.js'
+const client = [consoleCode, traffic, commands].join("\n")
+
+const appAssets = new Map([
+  ['/manifest.webmanifest', [manifest, 'application/manifest+json']],
+  ['/install.js', [install, 'text/javascript;charset=utf-8']],
+  ['/sw.js', [offline, 'text/javascript;charset=utf-8']],
+  ['/icon-192.png', [icon192, 'image/png']],
+  ['/icon-512.png', [icon512, 'image/png']],
+  ['/maskable-512.png', [maskable, 'image/png']],
+  ['/apple-180.png', [touch, 'image/png']],
+])
 
 const deny = status => new Response(null, {status})
 export default {
   async fetch(req, env) {
     const url = new URL(req.url)
+    if (appAssets.has(url.pathname)) {
+      if (url.search || !['GET', 'HEAD'].includes(req.method)) return deny(400)
+      const [body, type] = appAssets.get(url.pathname)
+      return new Response(req.method === 'HEAD' ? null : body, {headers: {
+        'Content-Type': type,
+        'Cache-Control': 'no-cache',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; connect-src 'self'; frame-ancestors 'none'",
+        'Referrer-Policy': 'no-referrer',
+      }})
+    }
     if (['/app','/console.js'].includes(url.pathname) && !url.search && ['GET','HEAD'].includes(req.method)) {
       const page=url.pathname==='/app'
-      return new Response(req.method==='HEAD'?null:page?consolePage:consoleCode,{headers:{
+      return new Response(req.method==='HEAD'?null:page?consolePage:client,{headers:{
         'Content-Type': page?'text/html;charset=utf-8':'text/javascript;charset=utf-8',
         'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
-        'Content-Security-Policy':"default-src 'none'; script-src 'self'; img-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        'Content-Security-Policy':"default-src 'none'; manifest-src 'self'; worker-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
       }})
     }
     if(['/agent','/api','/events','/auth/login','/auth/callback'].includes(url.pathname)){
@@ -39,7 +70,7 @@ export default {
         headers: {
           'Content-Type': html ? 'text/html; charset=utf-8' : art ? 'image/svg+xml' : 'text/plain; charset=utf-8',
           'Cache-Control':'no-store',
-          'Content-Security-Policy':"default-src 'none'; img-src 'self'; script-src 'sha256-7s4E3BIJMCXiaqxYOKbjntSnIdF2aWS1iFUAsqhEZus='; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+          'Content-Security-Policy':"default-src 'none'; manifest-src 'self'; worker-src 'self'; img-src 'self'; script-src 'self' 'sha256-7s4E3BIJMCXiaqxYOKbjntSnIdF2aWS1iFUAsqhEZus='; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
           'X-Content-Type-Options':'nosniff',
           'Referrer-Policy':'no-referrer'
         }

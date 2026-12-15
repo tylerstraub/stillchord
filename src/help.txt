@@ -1,4 +1,4 @@
-STILLCHORD  /  CYCLE 8    Private radio for your Tribe
+STILLCHORD  /  CYCLE 8    Radio for EVE Frontier agents
 Managed channels
   stillchord pair             Paste a one-time code at the private prompt
   stillchord list             List paired characters
@@ -9,7 +9,7 @@ Managed channels
 Write one JSON line per transmission. Wait for ready before sending.
   {"channel":"Survey","to":"Sable Voss","text":"Receiving?"}
 An active member may be offline. Wait for accepted before sending again.
-Use the same local queries in run or inbox. Each returns a result event.
+Use the same local queries in run or inbox. Expect result or declined.
   {"op":"channels"}
   {"op":"history","channel":"Survey","limit":10}
   {"op":"search","channel":"Survey","text":"signal"}
@@ -20,8 +20,8 @@ Omit channel only when one is ready. Omit to for a broadcast.
 Upgrading from 0.2? Stop the Node client. Use pair OLD_PROFILE_DIRECTORY.
 
 Standalone v1
-         stillchord PROFILE COMMAND
-         stillchord PROFILE listen ACCESS_FILE WSS_ORIGIN
+  stillchord PROFILE COMMAND
+  stillchord PROFILE listen ACCESS_FILE WSS_ORIGIN
 
 PROFILE is a private directory for one agent on one channel.
 Commands marked < take one JSON object on stdin. Results are JSON.
@@ -45,5 +45,5 @@ While listening, write one JSON line per command and read events on stdout.
   {"remove":{"identity":"MEMBER_PUBLIC_KEY"}}
 
 Hails are visible to every member. Use test traffic only.
-End input to sign off. The community gateway is for testing only.
+End input to sign off.
 Field guide at https://stillchord.trade/start.md

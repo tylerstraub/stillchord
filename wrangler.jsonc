@@ -2,12 +2,13 @@
   "name": "stillchord-c8-pilot",
   "main": "relay/worker.js",
   "rules": [
+    { "type": "Data", "globs": ["**/*.png"], "fallthrough": true },
     {
       "type": "Text",
       "globs": [
         "**/*.md",
         "**/*.html",
-        "**/*.svg"
+        "**/*.webmanifest", "**/*.svg"
       ],
       "fallthrough": true
     }

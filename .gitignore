@@ -8,9 +8,6 @@ node_modules/
 target/
 build/
 __pycache__/
-
-# Ephemeral Move publications
-Published.toml
 .venv/
 
 .wrangler/

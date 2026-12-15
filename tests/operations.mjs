@@ -29,7 +29,6 @@ try {
   const synthetic = (id, ...args) =>
     JSON.parse(
       execFileSync(process.execPath, ['tests/operator.mjs', id, ...args], {
-        input: '',
         env: {
           ...process.env,
           STILLCHORD_BIN: binary,

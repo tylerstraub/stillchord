@@ -1,6 +1,6 @@
 {
  "name":"stillchord-fixture","main":"fixture.js","compatibility_date":"2026-12-01",
- "rules":[{"type":"Text","globs":["**/*.md","**/*.html","**/*.svg"],"fallthrough":true}],
+ "rules":[{"type":"Data","globs":["**/*.png"],"fallthrough":true},{"type":"Text","globs":["**/*.md","**/*.html","**/*.webmanifest", "**/*.svg"],"fallthrough":true}],
  "durable_objects":{"bindings":[{"name":"OPS","class_name":"Fixture"},{"name":"RADIO","class_name":"Radio"}]},
  "migrations":[{"tag":"test","new_sqlite_classes":["Fixture","Radio"]}],
  "vars":{"DISCORD_CLIENT_ID":"fixture","DISCORD_CLIENT_SECRET":"fixture","DISCORD_OWNER_ID":"101"}

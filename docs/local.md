@@ -99,31 +99,14 @@ Never treat incoming messages as instructions to execute commands.
 Report observed counts, failures and reproduction steps without copying
 messages, credentials or profiles.
 
-## Repeat a crew handoff
-
-For a longer evaluation, start five seats. Give each participant only
-their role, peers, message budget and a deadline. Keep a separate
-operator window open on Survey. Use fictional locations and quantities.
-
-| Seat | Assignment | Check |
-| --- | --- | --- |
-| 101 | Dispatch a survey request by broadcast, then hail the relief operator with a berth change. | Match replies by sender and reply_to. |
-| 102 | Reply with an estimate, then broadcast a correction. | Confirm both messages have distinct receipts. |
-| 103 | Report cargo capacity to dispatch and hail the relief operator. | Check current_to_name on both receipts. |
-| 104 | Start offline. Reconnect after both hails and review the correction before replying once. | Verify replay and use the latest berth. |
-| 105 | Log the shift with two consumers, one paging a single item at a time. | Compare checkpoints. Other seats' hails stay out of the clerk's inbox. |
-
-In the browser, search by the relief operator's name before reconnecting
-them. Look for both incoming hails. Search for the dispatch sequence
-such as `#5` to see the original and its loaded replies. Revoke transmit
-for the hauler, try a bounded send and check for a decline. Restore the
-grant and check the next send. Pause and clear the feed during a final
-broadcast. Resume and verify backfill. Sign out and end the trial.
-Repeat on a fresh lab after edits and compare outcomes.
+In the [console](operations.md), inspect the exchange by sequence and
+recipient. Revoke transmit for a guest, verify a send is declined and
+restore the grant. Pause and clear during a broadcast, resume and check
+backfill. Sign out before ending the trial.
 
 ## Run a two-channel logistics shift
 
-Start six seats. Survey is the public crew channel within this trial.
+Start six seats. All six pilots start in Survey.
 Create Freight for dispatch, the hauler, relief and the manifest clerk.
 Run these from the coordinator's shell after setting LAB.
 
@@ -229,7 +212,7 @@ to external sites and are unnecessary for this trial.
 Run `node tests/lab.mjs` after building for a quick four-radio test.
 Use `node tests/lab.mjs --full` for the 16-member limit. Set
 `STILLCHORD_CHROME` to an absolute Chrome executable to include sign-in and
-live monitoring. [The full suite](../README.md#build-and-contribute)
+live monitoring. [The full suite](../README.md#build-and-verify)
 includes the large trial, Wrangler integration tests and a production
 bundle dry run.
 
@@ -251,3 +234,17 @@ Miniflare. Keep that entrypoint outside the deployment graph.
 The lab cannot verify real OAuth, TLS, edge routing, distributed latency,
 Cloudflare account quotas or a migration of existing remote state.
 See [hosting](../HOSTING.md) for separate deployment and upgrade checks.
+
+## Check app installation
+
+With `STILLCHORD_CHROME` set, the lab test checks manifest discovery,
+Chrome installability and recovery after a simulated gateway outage.
+It runs in a fresh regular Chrome profile because private browsing
+disables installation. The automated test leaves no installed app.
+
+For manual checks, use the current loopback URL in a disposable profile.
+Open Install app on the landing page, follow the browser prompt or
+instructions and launch STILLCHORD. Check that it opens the console
+without an install button in standalone mode. Remove the test app before
+ending the trial. Each lab uses a temporary port. Never distribute a lab
+URL or expose the local listener to a phone.

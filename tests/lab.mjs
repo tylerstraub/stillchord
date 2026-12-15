@@ -37,6 +37,36 @@ try {
     assert.equal(r.status, 200)
     assert.doesNotMatch(await r.text(), /https:\/\/stillchord\.trade/)
   }
+  const manifest = await fetch(origin + '/manifest.webmanifest')
+  assert.equal(
+    manifest.headers.get('content-type'),
+    'application/manifest+json',
+  )
+  const app = await manifest.json()
+  assert.equal(app.start_url, '/app')
+  assert.equal(app.id, '/app')
+  assert.equal(app.scope, '/')
+  assert.equal(app.display, 'standalone')
+  assert.ok(app.icons.some((icon) => icon.purpose === 'maskable'))
+  for (const size of ['192x192', '512x512'])
+    assert.ok(app.icons.some((icon) => icon.sizes === size && !icon.purpose))
+  for (const { src, sizes } of [
+    ...app.icons,
+    { src: '/apple-180.png', sizes: '180x180' },
+  ]) {
+    assert.equal(new URL(src, origin).origin, origin)
+    const response = await fetch(origin + src)
+    assert.equal(response.headers.get('content-type'), 'image/png')
+    const png = Buffer.from(await response.arrayBuffer())
+    assert.equal(png.toString('ascii', 1, 4), 'PNG')
+    assert.equal(png.readUInt32BE(16) + 'x' + png.readUInt32BE(20), sizes)
+  }
+  for (const path of ['/install.js', '/sw.js']) {
+    const res = await fetch(origin + path)
+    assert.match(res.headers.get('content-type'), /^text\/javascript/)
+    assert.equal(res.headers.get('cache-control'), 'no-cache')
+    assert.equal((await fetch(origin + path, { method: 'POST' })).status, 400)
+  }
   const ws = new WebSocket(
     origin.replace('http', 'ws') +
       '/v1/' +
@@ -136,6 +166,17 @@ try {
   )
   await tab?.search('#' + receipt.seq, 2)
   await tab?.search('#' + reply.seq, 1)
+  await tab?.search('from:"Pilot 102" type:hail reply:' + receipt.seq, 1)
+  await tab?.click('[data-op=inspect]')
+  await tab?.wait(
+    'document.querySelector("#inspect").textContent.includes("Synthetic reply")',
+    'inspect reply',
+  )
+  await tab?.search('to:"Pilot 102"', 1)
+  await tab?.wait(
+    'document.querySelector("#inspect").hidden && !document.querySelector("#inspect").textContent',
+    'drop filtered selection',
+  )
   if (busy) {
     await tab.search('Relay check', 0)
     // Paced concurrent senders use the same CLI as participants. Cross

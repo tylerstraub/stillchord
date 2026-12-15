@@ -65,10 +65,12 @@ export function chrome(executable, temp, origin) {
       }
     },
     async tab(cookie, channel, mobile = false) {
-      const { browserContextId } = await send('Target.createBrowserContext')
+      // Keep fixture identities isolated. Chrome requires a regular profile
+      // for installability checks, so use the disposable lab profile there.
+      const context = cookie ? await send('Target.createBrowserContext') : {}
       const { targetId } = await send('Target.createTarget', {
         url: 'about:blank',
-        browserContextId,
+        ...context,
       })
       const { sessionId } = await send('Target.attachToTarget', {
         targetId,
@@ -121,11 +123,61 @@ export function chrome(executable, temp, origin) {
           'document.querySelectorAll("#feed article").length === ' + n,
           'message count ' + n,
         )
-      await call('Page.navigate', { url: origin + '/app' })
       if (!cookie) {
+        await call('Page.navigate', { url: origin + '/' })
+        await wait(
+          'document.querySelector("#install:not([hidden])")',
+          'install control',
+        )
+        const manifest = await call('Page.getAppManifest')
+        assert.equal(manifest.url, origin + '/manifest.webmanifest')
+        assert.deepEqual(manifest.errors, [])
+        const ready = await call('Runtime.evaluate', {
+          expression:
+            'navigator.serviceWorker.ready.then(r => r.active.scriptURL)',
+          awaitPromise: true,
+        })
+        assert.equal(ready.result.value, origin + '/sw.js')
+        // Simulate a network failure at the worker, not in the page.
+        const { targetInfos } = await send('Target.getTargets')
+        const worker = targetInfos.find(
+          (t) => t.type === 'service_worker' && t.url === origin + '/sw.js',
+        )
+        const attached = await send('Target.attachToTarget', {
+          targetId: worker.targetId,
+          flatten: true,
+        })
+        const network = (urls) =>
+          send('Network.setBlockedURLs', { urls }, attached.sessionId)
+        await send('Network.enable', {}, attached.sessionId)
+        await network([origin + '/*'])
+        await call('Page.navigate', { url: origin + '/app' })
+        await wait(
+          'document.title === "STILLCHORD / Gateway unavailable"',
+          'offline notice',
+        )
+        await network([])
+        await send('Target.detachFromTarget', attached)
+        await click('a[href="/app"]')
+        await wait('document.querySelector("a[href*=login]")', 'online retry')
+        assert.deepEqual((await call('Page.getAppManifest')).errors, [])
+        assert.deepEqual(
+          (await call('Page.getInstallabilityErrors')).installabilityErrors,
+          [],
+        )
+        const caches = await call('Runtime.evaluate', {
+          expression: 'caches.keys()',
+          awaitPromise: true,
+          returnByValue: true,
+        })
+        assert.deepEqual(caches.result.value, [])
+        console.log(
+          'PASS shared manifest, Chrome installability, offline notice and uncached retry',
+        )
+
         await click('a[href="/auth/login"]')
         await click('form button')
-      }
+      } else await call('Page.navigate', { url: origin + '/app' })
       await click('nav [data-id="' + channel + '"]')
       await wait('document.querySelector("#coverage.live")', 'live status')
       return {
@@ -182,10 +234,24 @@ export function chrome(executable, temp, origin) {
             'document.querySelector("#find").value="offline";document.querySelector("#find").dispatchEvent(new Event("input",{bubbles:true}))',
           )
           await counts(1)
+          await click('[data-op=inspect]')
+          await wait('!document.querySelector("#inspect").hidden', 'inspector')
           await click('[data-op=lock]')
+          await wait(
+            '!document.querySelector("#inspect").textContent && !document.querySelector("#find").value',
+            'clear inspector and search',
+          )
           await counts(0)
           await click('[data-op=resume]')
           await counts(3)
+          await click('[data-op=commands]')
+          await wait('document.activeElement.id === "jump"', 'command focus')
+          await click('[data-op=cancel]')
+          await call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'j' })
+          await wait(
+            'document.querySelector("article.current")',
+            'keyboard inspection',
+          )
           const before = await evaluate('performance.timeOrigin')
           await call('Page.reload')
           await wait('performance.timeOrigin!==' + before, 'reload')

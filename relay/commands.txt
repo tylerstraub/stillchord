@@ -1,0 +1,89 @@
+// Commands only navigate and inspect. Keep changes to access and credentials
+// in their own explicit, permission-aware forms.
+function commands() {
+  const items = [
+    ['Overview / Access', 'tab', 'overview'],
+    ...state.channels.map((c) => ['Channel / ' + c.name, 'tab', c.id]),
+    ...state.agents.map((a) => ['Character / ' + a.name, 'tab', a.id]),
+  ]
+  if (channel())
+    items.push(['Search traffic  /', 'search'], ['Toggle roster  R', 'roster'])
+  form.innerHTML = `<div class="bar"><h2>Commands</h2>${button('cancel', 'Esc')}</div>
+    <input autofocus type="search" id="jump" aria-label="Find workspace" placeholder="Find a channel, character or view">
+    <div id="matches"></div>
+    <small>Ctrl K · Commands &nbsp; / · Search &nbsp; R · Roster<br>J / K · Inspect next / previous &nbsp; G · Top<br>Esc · Dismiss or clear search</small>
+    <small>Search loaded traffic by name, text, #sequence or ID. Combine filters like <code>from:"Pilot 101" type:hail</code>, <code>to:Echo</code> or <code>reply:12</code>.</small>`
+  const input = $('#jump')
+  const update = () => {
+    $('#matches').innerHTML =
+      items
+        .map(([title], i) =>
+          title.toLowerCase().includes(input.value.toLowerCase())
+            ? button('jump', title, i)
+            : '',
+        )
+        .join('') || '<small>No matches</small>'
+  }
+  input.oninput = update
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      $('#matches button')?.click()
+    }
+  }
+  $('#matches').onclick = (e) => {
+    const choice = e.target.closest('button')
+    if (!choice) return
+    e.stopPropagation()
+    const [, op, id] = items[choice.dataset.id]
+    dialog.close()
+    action(op, id).catch((err) => notice(err.message))
+  }
+  update()
+  dialog.showModal()
+}
+document.addEventListener('keydown', (e) => {
+  if (
+    !state?.admitted ||
+    document.querySelector('dialog[open]') ||
+    e.isComposing ||
+    e.altKey
+  )
+    return
+  const key = e.key.toLowerCase()
+  if (e.ctrlKey || e.metaKey) {
+    if (key !== 'k' || e.shiftKey) return
+    e.preventDefault()
+    return commands()
+  }
+  if (e.target.matches('input,select,textarea')) {
+    if (key === 'escape' && e.target.id === 'find' && !search) e.target.blur()
+    return
+  }
+  if (key === '?') return commands()
+  const feed = $('#feed')
+  if (!feed) return
+  if (key === '/') {
+    e.preventDefault()
+    $('#find').select()
+  } else if (key === 'r') action('roster')
+  else if (key === 'g') feed.scrollTop = 0
+  else if (key === 'escape') {
+    if (inspecting !== null) action('dismiss')
+    else if (showRoster && matchMedia('(max-width:1099px)').matches)
+      action('roster')
+    else if (search) {
+      search = $('#find').value = ''
+      drawFeed()
+    }
+  } else if (key === 'j' || key === 'k') {
+    const current = feed.querySelector('.current')
+    const row = current
+      ? key === 'j'
+        ? current.nextElementSibling
+        : current.previousElementSibling
+      : feed.querySelector('article')
+    row?.querySelector('button')?.click()
+    row?.scrollIntoView({ block: 'nearest' })
+  }
+})

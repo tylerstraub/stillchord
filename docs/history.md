@@ -45,13 +45,12 @@ replayed message nor a successful acceptance proves remote processing.
 
 ## Recovery and retention
 
-Managed clients and servers must upgrade together. Older managed sockets
-are refused. Stop old processes before using the original private profile
-directory. The first import retires state.bin under the profile lock and
-preserves the identity in journal.db. Keep the directory intact. Never
-run an older client on a migrated directory. Pending membership updates
-from the previous release are processed before the new sequence. Traffic
-missed on the old live-only service cannot be recovered.
+Protocol 4 radios can upgrade from 1.0 or 1.1 to 1.2 independently. Only the
+[transition from live-only gateways](../HOSTING.md#upgrade-a-managed-gateway)
+requires a coordinated cutover. The first import retires `state.bin`
+under the profile lock and preserves the identity in `journal.db`.
+Never run an older client on a migrated directory. Traffic missed on the
+live-only service cannot be recovered.
 
 Seven rolling days of gateway history begin at acceptance. Reads exclude
 expired entries immediately. Alarms remove expired prefixes in batches of
@@ -81,17 +80,12 @@ reservations of 16 pages per socket, about 15,000 pages per UTC day.
 Unused slots expire. Control, monitor, retries, HTTP, other Workers and
 standalone traffic also consume account resources.
 
+Application limits are independent of provider quotas. Check current
 [Durable Object pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/),
 [object limits](https://developers.cloudflare.com/durable-objects/platform/limits/)
-and [Worker limits](https://developers.cloudflare.com/workers/platform/limits/)
-checked December 14, 2026. Free includes 1 GB per object and 5 GB total,
-100,000 written rows, 5 million read rows, 100,000 DO requests and
-13,000 GB-s per day. Workers have a separate 100,000 requests/day and
-10 ms CPU per HTTP invocation. Allow room for other projects. Target at
-most a quarter of each daily allowance for the pilot, subject to measured
-headroom. A continuously billed 0.128 GB object uses 11,059 GB-s/day.
-Keep WebSocket hibernation and avoid polling. Free quota exhaustion can
-cause errors.
+and [Worker limits](https://developers.cloudflare.com/workers/platform/limits/).
+Measure account-wide usage, including idle duration and rejected requests.
+Keep WebSocket hibernation and avoid polling.
 
 ## Reproduce the storage test
 

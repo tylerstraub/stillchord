@@ -27,11 +27,24 @@ function gateway(root) {
             'relay/index.html',
             'relay/console.html',
             'relay/console.txt',
+            'relay/traffic.txt',
+            'relay/commands.txt',
             'relay/orbit.svg',
+            'relay/manifest.webmanifest',
+            'relay/install.txt',
+            'relay/offline.txt',
+            'relay/icon-192.png',
+            'relay/icon-512.png',
+            'relay/maskable-512.png',
+            'relay/apple-180.png',
             'start.md',
           ].map((path) => ({
             path,
-            type: path.endsWith('.js') ? 'ESModule' : 'Text',
+            type: path.endsWith('.js')
+              ? 'ESModule'
+              : path.endsWith('.png')
+                ? 'Data'
+                : 'Text',
           })),
           durableObjects: Object.fromEntries(
             config.durable_objects.bindings.map(({ name, class_name }) => [

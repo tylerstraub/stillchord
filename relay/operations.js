@@ -18,7 +18,7 @@ const reply = (body, status = 200, headers = {}) =>
 function requireThat(ok, message = 'Access denied') {
   if (!ok) throw new Error(message)
 }
-const binary = (v, n = 32000) =>
+const binary = (v, n) =>
   typeof v === 'string' &&
   v.length > 0 &&
   v.length <= n &&
@@ -195,16 +195,17 @@ export class Operations extends DurableObject {
         !req.headers.has('Origin') && /^Bearer [a-zA-Z0-9_-]{43}$/.test(auth),
       )
       const pair = req.headers.get('X-Radio-Pair')
-      const native = req.headers.get('X-Radio-Version') === '4'
-      requireThat(native, 'Upgrade the radio')
+      requireThat(
+        req.headers.get('X-Radio-Version') === '4',
+        'Upgrade the radio',
+      )
       const digest = await hash(auth.slice(7))
       const claim = pair && (await hash(pair))
       const d = this.read()
       if (pair) {
         const entry = find(d.agents, pair.split(':')[0])
         requireThat(
-          native &&
-            entry?.pair?.until > now() &&
+          entry?.pair?.until > now() &&
             entry.pair.hash === claim &&
             !list(d.agents).some((x) => x.digest === digest),
         )
@@ -219,7 +220,7 @@ export class Operations extends DurableObject {
       return this.connect(req, d, {
         agent: a.id,
         digest,
-        native,
+        native: true,
         version: 4,
         pairing: !!pair,
       })
@@ -281,6 +282,13 @@ export class Operations extends DurableObject {
   view(d, s) {
     const user = s.user,
       own = (a) => a?.owner === user
+    // A character can appear in several channels and the operator list.
+    // Read each socket attachment once per view, including pairing sockets.
+    const presence = new Map()
+    const status = (agent) => {
+      if (!presence.has(agent.id)) presence.set(agent.id, this.presence(agent))
+      return presence.get(agent.id)
+    }
     const agents = list(d.agents).filter(own)
     const channels = list(d.channels)
       .filter(
@@ -302,12 +310,11 @@ export class Operations extends DurableObject {
               ...publicAgent(a),
               profile: own(a) ? m.profile || c.id : undefined,
               paired: !!a.digest,
-              native: this.native(a),
+              ...status(a),
               operator: d.users[a.owner].name,
               stage: m.stage,
               send: m.send,
               installed: m.installed,
-              online: this.online(a),
             }
           }),
         bans:
@@ -321,12 +328,11 @@ export class Operations extends DurableObject {
       admitted: !!d.users[user],
       agents: agents.map((a) => ({
         ...publicAgent(a),
-        online: this.online(a),
+        ...status(a),
         paired: !!a.digest,
         upgrade:
           (!!a.digest || a.disabled) && ![3, 4].includes(a.pairedVersion),
         updateBinary: a.pairedVersion === 3,
-        native: this.native(a),
         pendingPair: a.pair?.until > now(),
       })),
       channels,
@@ -526,25 +532,17 @@ export class Operations extends DurableObject {
       m.send = false
     } else c.members = c.members.filter((x) => x !== m)
   }
-  native(a) {
-    return this.ctx
-      .getWebSockets(a.id)
-      .some(
-        (ws) =>
-          ws.readyState === 1 &&
-          ws.deserializeAttachment().native &&
-          ws.deserializeAttachment().digest === a.digest,
-      )
-  }
-  online(a) {
-    return this.ctx
-      .getWebSockets(a.id)
-      .some(
-        (ws) =>
-          ws.readyState === 1 &&
-          !ws.deserializeAttachment().pairing &&
-          ws.deserializeAttachment().digest === a.digest,
-      )
+  presence(agent) {
+    let online = false,
+      native = false
+    for (const ws of this.ctx.getWebSockets(agent.id)) {
+      if (ws.readyState !== 1) continue
+      const attachment = ws.deserializeAttachment()
+      if (attachment.digest !== agent.digest) continue
+      if (attachment.native) native = true
+      if (!attachment.pairing) online = true
+    }
+    return { online, native }
   }
   connect(req, d, identity) {
     requireThat(
@@ -552,7 +550,10 @@ export class Operations extends DurableObject {
         this.ctx.getWebSockets().length < 48,
     )
     if (identity.agent)
-      requireThat(!this.online(d.agents[identity.agent]), 'Already online')
+      requireThat(
+        !this.presence(d.agents[identity.agent]).online,
+        'Already online',
+      )
     const budget = reserve(d.budget, 'open', now())
     requireThat(budget)
     d.budget = budget
@@ -616,7 +617,7 @@ export class Operations extends DurableObject {
               .map((x) => ({
                 id: x.id,
                 name: d.agents[x.id].name,
-                online: this.online(d.agents[x.id]),
+                online: this.presence(d.agents[x.id]).online,
                 installed: x.installed ?? null,
                 identity: x.identity,
                 send: x.send,

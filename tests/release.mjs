@@ -14,16 +14,13 @@ const manifest = JSON.parse(
 )
 const version = manifest.packages.find((p) => p.name === 'stillchord').version
 const binary = process.env.STILLCHORD_BIN || 'target/debug/stillchord'
-assert.match(
-  execFileSync(binary, ['--version'], { encoding: 'utf8' }),
-  /^stillchord /,
-)
-assert.equal(
-  execFileSync(binary, ['--version'], { encoding: 'utf8' })
-    .trim()
-    .split(' ')[1],
-  version,
-)
+const [name, reported] = execFileSync(binary, ['--version'], {
+  encoding: 'utf8',
+})
+  .trim()
+  .split(' ')
+assert.equal(name, 'stillchord')
+assert.equal(reported, version)
 assert.ok(
   read('CHANGELOG.md')
     .split('## ')[1]
