@@ -104,6 +104,10 @@ try{
   for(const [path,file] of [['/','relay/index.html'],['/start.md','start.md'],['/orbit.svg','relay/orbit.svg']]){
     const response=await fetch(origin.replace(/^ws/,'http')+path)
     assert.equal(response.status,200)
+    const headers=await fetch(origin.replace(/^ws/,'http')+path,{method:'HEAD'})
+    assert.equal(headers.status,200)
+    assert.equal(headers.headers.get('content-type'),response.headers.get('content-type'))
+    assert.equal(await headers.text(),'')
     const source=readFileSync(file,'utf8')
     assert.equal(await response.text(),source)
     if(path==='/'){

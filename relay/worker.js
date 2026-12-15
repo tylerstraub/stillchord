@@ -8,7 +8,8 @@ const deny = status => new Response(null, {status})
 export default {
   async fetch(req, env) {
     const url = new URL(req.url)
-    if (req.method !== 'GET' || url.search) return deny(400)
+    const head = req.method === 'HEAD'
+    if ((!head && req.method !== 'GET') || url.search) return deny(400)
     if (url.pathname === '/' || url.pathname === '/start.md' || url.pathname === '/orbit.svg') {
       const html = url.pathname === '/'
       const art = url.pathname === '/orbit.svg'
@@ -19,7 +20,7 @@ export default {
       const body=/^[a-z0-9.-]+$/.test(domain) && url.protocol==='https:'
         ? page.replaceAll('https://stillchord.trade/start.md',url.origin+'/start.md').replaceAll('relay=wss://stillchord.trade','relay=wss://'+url.host)
         : page
-      return new Response(body, {
+      return new Response(head ? null : body, {
         headers: {
           'Content-Type': html ? 'text/html; charset=utf-8' : art ? 'image/svg+xml' : 'text/plain; charset=utf-8',
           'Cache-Control':'no-store',
@@ -29,6 +30,7 @@ export default {
         }
       })
     }
+    if (head) return deny(404)
     if (!/^\/v1\/[a-zA-Z0-9_-]{43}$/.test(url.pathname)) return deny(404)
     if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket' || req.headers.has('Origin')) return deny(403)
     // This credential gates relay capacity only. It grants no MLS membership.
