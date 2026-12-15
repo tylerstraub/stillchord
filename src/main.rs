@@ -193,10 +193,11 @@ fn execute(p: &Store, s: &mut State, cmd: &str, input: Value) -> Result<Value> {
             let (id, bytes) = transmission::seal(input, &ids, &B64.encode(&s.identity))?;
             Ok(json!({"id":id,"frame":enc(&g.create_message(p,&signer,&bytes)?)?}))
         }
-        "open" => {
+        "open" | "observe" => {
             let raw = frame(&input, "frame")?;
             let msg = MlsMessageIn::tls_deserialize_exact(&raw)?.try_into_protocol_message()?;
             ensure!(msg.epoch() == g.epoch(), "wrong epoch");
+            let local_identity = B64.encode(&s.identity);
             let verified = g.process_message(p, msg)?;
             let Sender::Member(index) = verified.sender() else {
                 bail!("member required")
@@ -211,9 +212,14 @@ fn execute(p: &Store, s: &mut State, cmd: &str, input: Value) -> Result<Value> {
                     &body.into_bytes(),
                     &ids,
                     &B64.encode(sender),
-                    &B64.encode(&s.identity),
+                    if cmd == "observe" {
+                        ""
+                    } else {
+                        &local_identity
+                    },
                 ),
                 ProcessedMessageContent::StagedCommitMessage(change) => {
+                    ensure!(cmd == "open", "expected application traffic");
                     ensure!(
                         sender == s.moderator
                             && change.queued_proposals().count() == 1

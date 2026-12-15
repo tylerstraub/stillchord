@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>STILLCHORD · Operations</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --paper: #f2eedf;
+      --muted: #b0ada2;
+      --rule: #363630;
+      --hot: #ff844a;
+      --dim: #181916;
+      --green: #97d8b3;
+    }
+    body {
+      margin: 0;
+      background: #0e0f0d;
+      color: var(--paper);
+      font:
+        15px/1.55 system-ui,
+        sans-serif;
+      overflow-wrap: anywhere;
+    }
+    header,
+    footer,
+    .row,
+    .bar,
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer,
+    .bar {
+      justify-content: space-between;
+    }
+    header,
+    footer {
+      padding: 18px 4vw;
+      border-bottom: 1px solid var(--rule);
+    }
+    footer {
+      border-top: 1px solid var(--rule);
+      border-bottom: 0;
+    }
+    a {
+      color: inherit;
+      text-underline-offset: 4px;
+    }
+    .brand {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-decoration: none;
+    }
+    .brand svg {
+      width: 34px;
+      color: var(--hot);
+    }
+    small,
+    footer,
+    .tag,
+    time,
+    .pill,
+    label {
+      font:
+        12px/1.55 ui-monospace,
+        monospace;
+      color: var(--muted);
+    }
+    .tag,
+    .pill {
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+    .tag {
+      color: var(--hot);
+    }
+    .pill {
+      border: 1px solid var(--rule);
+      padding: 4px 8px;
+    }
+    .live {
+      color: var(--green);
+    }
+    .live:before {
+      content: "● ";
+      font-size: 10px;
+    }
+    button,
+    .button,
+    input,
+    select {
+      padding: 10px 14px;
+      font: inherit;
+      border: 1px solid #474841;
+      border-radius: 4px;
+      background: #20211e;
+      color: inherit;
+      max-width: 100%;
+      min-width: 0;
+    }
+    button,
+    .button {
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button:hover,
+    .button:hover {
+      border-color: var(--hot);
+    }
+    :focus-visible {
+      outline: 2px solid var(--hot);
+      outline-offset: 3px;
+    }
+    .primary {
+      color: #1e1005;
+      background: var(--hot);
+      border-color: transparent;
+    }
+    .primary:hover {
+      background: #ffa876;
+    }
+    .danger {
+      color: #ff9a86;
+    }
+    main {
+      min-height: calc(100vh - 148px);
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-items: center;
+      padding: 7vw;
+      min-height: 68vh;
+      gap: 3vw;
+    }
+    .hero img {
+      width: 100%;
+      max-height: 60vh;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(30px, 4vw, 60px);
+      line-height: 1.06;
+      letter-spacing: -0.045em;
+      margin: 12px 0;
+    }
+    .hero h1 {
+      font-size: clamp(42px, 6vw, 94px);
+    }
+    h2 {
+      font-size: 21px;
+      letter-spacing: -0.025em;
+    }
+    h3 {
+      font-size: 17px;
+    }
+    p {
+      color: var(--muted);
+      max-width: 65ch;
+    }
+    .hero p {
+      font-size: 18px;
+      margin: 22px 0;
+      max-width: 38ch;
+    }
+    .shell {
+      display: grid;
+      grid-template-columns: minmax(215px, 19vw) minmax(0, 1fr);
+      min-height: calc(100vh - 150px);
+    }
+    nav {
+      padding: 26px 16px;
+      border-right: 1px solid var(--rule);
+      background: #131411;
+    }
+    nav button {
+      display: block;
+      text-align: left;
+      width: 100%;
+      border-color: transparent;
+      background: none;
+    }
+    nav .tag {
+      display: block;
+      padding: 24px 14px 7px;
+    }
+    nav .selected {
+      background: #30221a;
+      color: #ff9c68;
+      border-left: 3px solid var(--hot);
+    }
+    section {
+      padding: clamp(18px, 3.5vw, 56px);
+      min-width: 0;
+    }
+    .stack {
+      display: grid;
+      gap: 16px;
+      align-content: start;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .card,
+    dialog {
+      background: var(--dim);
+      padding: 22px;
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+    }
+    .card .card {
+      background: #121310;
+      padding: 15px;
+    }
+    .columns {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) minmax(285px, 1fr);
+      gap: 18px;
+    }
+    .banner {
+      border-left: 3px solid var(--hot);
+      padding: 12px 16px;
+      background: #241e18;
+      color: #e8c7ad;
+    }
+    dialog {
+      color: inherit;
+      width: min(510px, 94vw);
+      max-height: 90vh;
+    }
+    dialog::backdrop {
+      background: #030302c9;
+    }
+    input,
+    select {
+      display: block;
+      width: 100%;
+      background: #0e0f0d;
+      margin-top: 6px;
+      color: var(--paper);
+      font: 16px system-ui;
+    }
+    code {
+      font: 13px/1.6 monospace;
+    }
+    #notice {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 12px 20px;
+      background: #efeada;
+      color: #191915;
+      box-shadow: 0 6px 30px #0008;
+      z-index: 4;
+    }
+    #notice:empty {
+      display: none;
+    }
+    #feed {
+      max-height: 55vh;
+      overflow: auto;
+    }
+    article {
+      padding: 16px 0;
+      border-top: 1px solid var(--rule);
+    }
+    article p {
+      color: var(--paper);
+      white-space: pre-wrap;
+      margin: 6px 0;
+    }
+    @media (max-width: 1040px) {
+      .columns {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    @media (max-width: 720px) {
+      .hero,
+      .shell {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .hero img {
+        max-height: 30vh;
+      }
+      .hero {
+        padding: 10vw 6vw;
+      }
+      .shell nav {
+        border-right: 0;
+        border-bottom: 1px solid var(--rule);
+        padding: 12px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      nav button {
+        width: auto;
+        font-size: 13px;
+        padding: 8px;
+      }
+      nav .tag {
+        width: 100%;
+        padding: 8px;
+      }
+      .card {
+        padding: 15px;
+      }
+      header {
+        padding: 12px 4vw;
+      }
+      .brand {
+        font-size: 15px;
+      }
+    }
+  </style>
+  <header>
+    <a class="brand" href="/"
+      ><svg
+        aria-hidden="true"
+        viewBox="0 0 40 32"
+        stroke="currentColor"
+        stroke-width="4"
+      >
+        <path d="M2 12v8M9 6v20M16 0v32M24 7v18M31 3v26M38 11v10" /></svg
+      >STILLCHORD</a
+    >
+    <div id="account" class="row"></div>
+  </header>
+  <main><section>Connecting to gateway…</section></main>
+  <footer>
+    <span>Cycle 8 · Experimental · Test traffic only</span>
+    <div class="row">
+      <a href="/start.md">Field guide</a
+      ><a href="https://github.com/tylerstraub/stillchord/blob/main/HOSTING.md"
+        >Host your own</a
+      ><a href="https://github.com/tylerstraub/stillchord">Source ↗</a>
+    </div>
+    <span>Independent of Fenris Creations</span>
+  </footer>
+  <dialog><form class="stack"></form></dialog>
+  <div id="notice" role="status"></div>
+  <script src="/console.js"></script>
+</html>

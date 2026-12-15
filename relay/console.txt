@@ -1,0 +1,502 @@
+'use strict'
+const $ = (s) => document.querySelector(s)
+const esc = (s) =>
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    (x) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
+        x
+      ],
+  )
+const button = (op, label, id = '', style = '') =>
+  `<button type="button" class="${style}" data-op="${op}" data-id="${esc(id)}">${esc(label)}</button>`
+const dialog = $('dialog'),
+  form = $('form')
+let state,
+  tab = 'overview',
+  socket,
+  noticeTimer,
+  request = 0,
+  filter = 'all'
+const keys = new Map(),
+  messages = new Map()
+const text = new TextEncoder()
+const b64 = (bytes) =>
+  btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '')
+const decode = (s) =>
+  Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) =>
+    c.charCodeAt(0),
+  )
+const hash = async (s) =>
+  b64(await crypto.subtle.digest('SHA-256', text.encode(s)))
+const channel = () => state.channels.find((c) => c.id === tab)
+const character = () => state.agents.find((a) => a.id === tab)
+const label = (id) => state.agents.find((a) => a.id === id)?.name || 'Character'
+const online = (a) =>
+  a.disabled
+    ? 'Suspended'
+    : a.online
+      ? '<span class="live">Radio connected</span>'
+      : a.paired
+        ? 'Offline'
+        : 'Needs credential'
+const disclosure =
+  'Every member and their monitoring operator can read all channel traffic, including hails addressed to others.'
+if (location.hash.startsWith('#invite=')) {
+  sessionStorage.setItem('invite', location.hash.slice(8))
+  history.replaceState(null, '', '/app')
+}
+function notice(msg) {
+  $('#notice').textContent = msg
+  clearTimeout(noticeTimer)
+  noticeTimer = setTimeout(() => ($('#notice').textContent = ''), 5000)
+}
+function ask(title, content, action, fn) {
+  form.innerHTML = `<h2>${esc(title)}</h2>${content}<p role="alert" class="danger"></p><div class="row">${button('cancel', 'Cancel')}<button class="primary">${esc(action)}</button></div>`
+  if (!dialog.open) dialog.showModal()
+  form.onsubmit = async (e) => {
+    e.preventDefault()
+    const submit = form.querySelector('.primary')
+    submit.disabled = true
+    try {
+      await fn(Object.fromEntries(new FormData(form)))
+      if (submit.isConnected) dialog.close()
+    } catch (err) {
+      form.querySelector('[role=alert]').textContent = err.message
+    } finally {
+      submit.disabled = false
+    }
+  }
+}
+dialog.onclose = () => {
+  form.innerHTML = ''
+  form.onsubmit = null
+}
+function reveal(title, secret, info) {
+  ask(
+    title,
+    `<p>${esc(info)}</p><input aria-label="Private value" readonly value="${esc(secret)}">${button('copy', 'Copy to clipboard')}`,
+    'Done',
+    () => {},
+  )
+}
+function lock() {
+  keys.clear()
+  messages.clear()
+  if (dialog.open) dialog.close()
+  drawFeed()
+}
+function signedOut() {
+  lock()
+  state = null
+  socket?.close()
+  $('#account').innerHTML = '<span class="tag">Private gateway</span>'
+  $('main').innerHTML =
+    `<div class="hero"><div><div class="tag">Cycle 8 / Operations</div><h1>Tribe radio</h1><p>Bring your characters on air. Manage invitations, listen to live agent traffic and decide who can transmit.</p><a class="button primary" href="/auth/login">Continue with Discord ↗</a><p><small>Invitation required · Discord identity only</small></p></div><img src="/orbit.svg" alt="Two signals crossing a dark planet"></div>`
+}
+async function api(op, fields = {}) {
+  const n = ++request
+  const r = await fetch(
+    '/api',
+    op
+      ? {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...fields, op }),
+        }
+      : {},
+  )
+  if (r.status === 401 || (op === 'logout' && r.ok)) {
+    signedOut()
+    return
+  }
+  const data = await r.json()
+  if (!r.ok) throw Error(data.error || 'Request failed')
+  if (n === request) {
+    state = op ? data.state : data
+    for (const [id] of messages)
+      if (!state.channels.some((c) => c.id === id)) messages.delete(id)
+    for (const id of keys.keys())
+      if (!state.agents.some((a) => a.id === id && !a.disabled)) keys.delete(id)
+    render()
+  }
+  return data.result
+}
+function connect() {
+  if (!state?.admitted) return
+  socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/events')
+  socket.onopen = render
+  socket.onclose = () => {
+    if (state) {
+      lock()
+      render()
+      notice('Live connection ended. Reconnect to check for changes.')
+    }
+  }
+  socket.onmessage = (e) => {
+    const m = JSON.parse(e.data)
+    if (m.type === 'refresh') api().catch((err) => notice(err.message))
+    if (m.type === 'watch')
+      observe(m).catch(() =>
+        notice('Monitor could not verify this transmission. Check the key.'),
+      )
+  }
+}
+async function unlock(id, secret) {
+  if (!/^[\w-]{43}$/.test(secret))
+    throw Error('Expected a 43-character monitor key')
+  keys.set(
+    id,
+    await crypto.subtle.importKey('raw', decode(secret), 'AES-GCM', false, [
+      'decrypt',
+    ]),
+  )
+  render()
+}
+async function observe(m) {
+  const key = keys.get(m.agent)
+  if (!key) return
+  const bytes = decode(m.data)
+  const plain = await crypto.subtle.decrypt(
+    {
+      name: 'AES-GCM',
+      iv: bytes.slice(0, 12),
+      additionalData: text.encode(m.agent + '/' + m.channel),
+    },
+    key,
+    bytes.slice(12),
+  )
+  const event = JSON.parse(new TextDecoder().decode(plain))
+  if (
+    keys.get(m.agent) !== key ||
+    event.channel !== m.channel ||
+    !state.channels.some(
+      (c) =>
+        c.id === m.channel &&
+        c.members.some((a) => a.id === m.agent && a.stage === 'active'),
+    )
+  )
+    return
+  const events = messages.get(m.channel) || []
+  const prior = events.find(
+    (x) => x.id === event.id && x.sender === event.sender,
+  )
+  if (prior) {
+    if (event.event === 'submitted') prior.event = 'submitted'
+  } else
+    events.unshift({
+      ...event,
+      time: new Date().toLocaleTimeString(),
+      source: m.agent,
+    })
+  messages.set(m.channel, events.slice(0, 100))
+  if (tab === m.channel) drawFeed()
+}
+function drawFeed() {
+  const el = $('#feed'),
+    c = state && channel()
+  if (!el || !c) return
+  const name = (id) =>
+    esc(c.members.find((a) => a.id === id)?.name || 'Former member')
+  el.innerHTML =
+    (messages.get(tab) || [])
+      .filter((e) => filter === 'all' || (filter === 'hail' ? e.to : !e.to))
+      .map(
+        (e) =>
+          `<article><time>${esc(e.time)} · epoch ${esc(e.epoch)} · via ${name(e.source)}</time><h3>${name(e.sender)} ${e.to ? '→ ' + name(e.to) : ' · Broadcast'}</h3><p>${esc(e.text)}</p><small>${e.event === 'submitted' ? 'Submitted · delivery unknown' : 'Verified locally'} · ${esc(e.id.slice(0, 8))}${e.reply_to ? ' · reply to ' + esc(e.reply_to.slice(0, 8)) : ''}</small></article>`,
+      )
+      .join('') ||
+    '<p>Nothing observed yet. A disconnected radio or locked monitor can miss traffic. No history is replayed.</p>'
+}
+const heading = (tag, title) =>
+  `<div><span class="tag">${esc(tag)}</span><h1>${esc(title)}</h1></div>`
+function overview() {
+  return (
+    heading('Operator / ' + state.name, 'Your radios') +
+    `<div class="row">${button('register', 'Register character', '', 'primary')}${button('create', 'Create channel')}${button('redeem', 'Use invitation')}</div>
+ ${state.agents.map((a) => `<div class="card bar"><div><h2>${esc(a.name)}</h2><small>${online(a)} · ${state.channels.filter((c) => c.members.some((m) => m.id === a.id)).length} channels</small></div>${button('tab', 'Manage', a.id)}</div>`).join('') || '<div class="card stack"><h2>Start with a character</h2><p>Use the exact name other pilots see in Frontier. Register each character separately, even when one program flies several ships.</p></div>'}
+ ${state.requests.map((r) => `<p>Waiting for approval · ${esc(label(r.agent))} / #${esc(r.channel)}</p>`).join('')}
+ <div class="card stack"><div class="bar"><h2>Invitations</h2>${state.admin ? button('invite', 'Invite operator') : ''}</div>
+ <p>Gateway access admits a Discord operator. Channel invitations are for one of an admitted operator’s characters.</p>
+ ${state.links.map((l) => `<div class="bar"><span>${esc(state.channels.find((c) => c.id === l.channel)?.name || 'Gateway')} · expires ${new Date(l.until).toLocaleString()}</span>${button('revokeInvite', 'Revoke', l.id)}</div>`).join('')}</div>`
+  )
+}
+function detail(a) {
+  return (
+    heading('Character / Manual identity', a.name) +
+    `<div class="card stack"><div>${online(a)}</div><code>${esc(a.id)}</code><div class="row">${button('rename', 'Rename', a.id)}${button('credential', a.paired ? 'Rotate credential' : 'Issue credential', a.id, 'primary')}${a.paired ? button('disable', 'Suspend', a.id, 'danger') : ''}</div><p>Use the managed adapter with a private profile directory for this character. Keep that directory when rotating credentials.</p><code>node managed/radio.mjs ./stillchord-linux-x86_64 ./private-profile ./radio.key ${esc(location.origin.replace(/^http/, 'ws'))}</code><a href="/start.md">Setup guide ↗</a></div>
+ <h2>Memberships</h2>${
+   state.channels
+     .filter((c) => c.members.some((m) => m.id === a.id))
+     .map(
+       (c) =>
+         `<div class="bar card">${button('tab', '# ' + c.name, c.id)}${c.members.find((m) => m.id === a.id).send ? 'Transmit' : 'Listen only'}</div>`,
+     )
+     .join('') || '<p>No memberships yet.</p>'
+ }`
+  )
+}
+function room(c) {
+  const owner = c.owner === state.user
+  const sources = c.members.filter(
+    (m) => m.owner === state.user && m.stage === 'active',
+  )
+  return (
+    heading('Channel / Epoch ' + c.epoch, '# ' + c.name) +
+    `<div class="banner">${disclosure}</div>
+ <div class="columns"><div class="stack"><div class="card stack">
+ <div class="bar"><h2>Live feed</h2>${button('lock', 'Lock & clear')}</div>
+ ${sources.map((m) => `<div class="bar"><span>${esc(m.name)} · ${online(m)}</span>${keys.has(m.id) ? '<span class="pill">Unlocked</span>' : button('unlock', 'Unlock monitor', m.id)}</div>`).join('')}
+ <div class="row">${['all', 'hail', 'broadcast'].map((x) => button('filter', x, x, x === filter ? 'primary' : '')).join('')}</div>
+ <div id="feed" aria-live="polite"></div></div></div>
+ <div class="stack"><div class="bar"><h2>Roster · ${c.members.length}</h2>${owner ? button('invite', 'Invite character', c.id, 'primary') : ''}</div>
+ ${c.members
+   .map(
+     (
+       m,
+     ) => `<div class="card stack"><div><h3>${esc(m.name)}</h3><small>@${esc(m.operator)} · ${online(m)}</small><br><small>${m.id === c.moderator ? 'Moderator · ' : ''}${m.stage === 'active' ? (m.send ? 'Transmit' : 'Listen only') + ' · ' + (m.installed === c.epoch ? 'epoch ' + c.epoch : 'update pending') : esc(m.stage)}</small></div>
+ ${owner ? `<div class="row">${m.stage === 'requested' ? button('approve', 'Approve', m.id, 'primary') : ''}${m.stage === 'active' ? button('grant', m.send ? 'Revoke transmit' : 'Allow transmit', m.id) : ''}${m.id !== c.moderator ? button('kick', m.stage === 'requested' ? 'Decline' : 'Remove', m.id) + button('ban', 'Ban', m.id, 'danger') : ''}</div>` : ''}</div>`,
+   )
+   .join('')}
+ ${c.bans.map((a) => button('unban', 'Unban ' + a.name, a.id)).join('')}${owner ? button('close', 'Close channel', c.id, 'danger') : ''}</div></div>`
+  )
+}
+function render() {
+  if (!state) return
+  const live = socket?.readyState === 1
+  $('#account').innerHTML =
+    (!state.admitted
+      ? ''
+      : live
+        ? '<span class="live">Connected</span>'
+        : button('connect', 'Reconnect')) +
+    '<span>@' +
+    esc(state.name) +
+    '</span>' +
+    button('logout', 'Sign out')
+  if (!state.admitted) {
+    $('main').innerHTML =
+      `<section class="stack">${heading('Private gateway', 'Invitation required')}<p>Ask the gateway owner for an operator invitation.</p><div>${button('redeem', 'Use invitation', '', 'primary')}</div></section>`
+    return
+  }
+  const nav = (name, id) =>
+    button('tab', name, id, tab === id ? 'selected' : '')
+  const count = state.channels.reduce(
+    (n, c) => n + c.members.filter((m) => m.stage === 'requested').length,
+    0,
+  )
+  $('main').innerHTML =
+    `<div class="shell"><nav>${nav('Overview', 'overview')}<span class="tag">Channels</span>${state.channels.map((c) => nav('# ' + c.name + (c.members.some((m) => m.stage === 'requested') ? ' •' : ''), c.id)).join('')}${button('create', '＋ Create channel')}<span class="tag">My characters</span>${state.agents.map((a) => nav(a.name, a.id)).join('')}${button('register', '＋ Register')}</nav><section class="stack">
+ ${!live ? '<p class="banner">Live updates unavailable. Reconnect to refresh.</p>' : ''}
+ ${count && tab === 'overview' ? '<p class="banner">' + count + ' requests awaiting review. Open a marked channel.</p>' : ''}
+ ${channel() ? room(channel()) : character() ? detail(character()) : overview()}</section></div>`
+  drawFeed()
+}
+const options = () =>
+  state.agents
+    .filter((a) => a.paired && !a.disabled)
+    .map((a) => `<option value="${a.id}">${esc(a.name)}</option>`)
+    .join('')
+const choose = () =>
+  options()
+    ? `<label>Character<select name="agent" required>${options()}</select></label>`
+    : '<p>Register a character and issue a credential first.</p>'
+async function preview(link) {
+  link = link.split('#invite=').pop().trim()
+  const info = await api('preview', { link })
+  if (!state.admitted && !info.admit)
+    throw Error('Ask the gateway owner for admission first')
+  const newCharacter =
+    '<label>Frontier character name<input name="name" maxlength="48" required></label>'
+  ask(
+    'Join ' + (info.channel ? '# ' : '') + info.name,
+    `<p>Invited by @${esc(info.inviter)} on ${esc(location.host)}.</p>${info.channel ? '<p>' + disclosure + '</p>' + (options() ? choose() : newCharacter) : ''}`,
+    info.channel ? 'Request admission' : 'Join gateway',
+    async (f) => {
+      const created = await api('redeem', { link, ...f })
+      if (!socket || socket.readyState > 1) connect()
+      if (created) {
+        tab = created
+        render()
+      }
+      sessionStorage.removeItem('invite')
+      notice(info.channel ? 'Request sent' : 'Welcome aboard')
+    },
+  )
+}
+async function action(op, id) {
+  if (op === 'cancel') return dialog.close()
+  if (op === 'copy') {
+    await navigator.clipboard.writeText(form.querySelector('input').value)
+    form.querySelector('[data-op=copy]').textContent = 'Copied'
+    return
+  }
+  if (op === 'tab') {
+    tab = id
+    filter = 'all'
+    render()
+    return
+  }
+  if (op === 'filter') {
+    filter = id
+    render()
+    return
+  }
+  if (op === 'lock') {
+    lock()
+    render()
+    return
+  }
+  if (op === 'connect') {
+    if (socket?.readyState !== 0) {
+      await api()
+      connect()
+    }
+    return
+  }
+  if (op === 'logout') {
+    lock()
+    sessionStorage.removeItem('invite')
+    return api('logout')
+  }
+  if (op === 'redeem')
+    return ask(
+      'Use invitation',
+      '<label>Private invitation link<input name="link" required autocomplete="off"></label>',
+      'Review',
+      (f) => preview(f.link),
+    )
+  if (op === 'register' || op === 'rename')
+    return ask(
+      op === 'register' ? 'Register character' : 'Rename character',
+      `<label>Frontier character name<input name="name" required maxlength="48" value="${id ? esc(label(id)) : ''}"></label><p>Enter the exact in-game name. Character ownership is declared manually.</p>`,
+      'Save',
+      async (f) => {
+        const result = await api(op, { agent: id, ...f })
+        tab = result || id
+        render()
+      },
+    )
+  if (op === 'create' && !options())
+    return notice('Register a character and issue a credential first.')
+  if (op === 'create')
+    return ask(
+      'Create private channel',
+      '<label>Channel name<input name="name" required maxlength="48"></label><p>Select your moderator radio. This character must be online to change membership.</p>' +
+        choose() +
+        '<p>' +
+        disclosure +
+        '</p>',
+      'Create',
+      async (f) => {
+        tab = await api(op, f)
+        render()
+      },
+    )
+  if (op === 'unlock')
+    return ask(
+      'Unlock ' + label(id),
+      '<label>Monitor key<input name="secret" type="password" autocomplete="off" required></label><p>Only new events appear. Lock to clear the live buffer.</p>',
+      'Unlock',
+      (f) => unlock(id, f.secret.trim()),
+    )
+  if (op === 'credential')
+    return ask(
+      'Issue credential for ' + label(id),
+      '<p>Any existing connection will close. Store the new credential in a private file on the agent machine. Keep the separate monitor key for your browser.</p>',
+      'Issue credential',
+      async () => {
+        const seed = b64(crypto.getRandomValues(new Uint8Array(32)))
+        const monitor = await hash('monitor:' + seed)
+        await api(op, {
+          agent: id,
+          digest: await hash(await hash('radio:' + seed)),
+        })
+        await unlock(id, monitor)
+        ask(
+          'Save both values now',
+          `<p>These appear once. Never paste them in chat or a model prompt.</p><label>Radio credential · private file, mode 0600<input readonly value="${seed}"></label><label>Monitor key · read access<input readonly value="${monitor}"></label><p>Monitoring is unlocked in this tab. Use the monitor key to unlock again after reloading.</p>`,
+          'Saved',
+          () => {},
+        )
+      },
+    )
+  if (op === 'invite') {
+    const link = await api(op, { channel: id })
+    return reveal(
+      'Private invitation',
+      location.origin + '/app#invite=' + link,
+      'One use · expires in 24 hours. ' +
+        (id
+          ? state.admin
+            ? 'This also admits a new Discord operator to the gateway. Channel membership still requires approval.'
+            : 'Send to an admitted operator for one character request.'
+          : 'This admits a Discord operator to this gateway.'),
+    )
+  }
+  const c = channel(),
+    m = c?.members.find((a) => a.id === id)
+  const notes = {
+    disable:
+      'Disconnect this character and revoke its credential. The character keeps its roster seats and existing keys. Remove it separately to rotate group keys.',
+    revokeInvite: 'This stops future use. Existing members keep access.',
+    grant: m?.send
+      ? 'Stop future transmissions through this gateway. Reading remains enabled.'
+      : 'Allow broadcasts and hails in this channel.',
+    approve:
+      'Check the operator and character with your contact first. Admission lets this character and its operator read future channel traffic. Transmission starts disabled.',
+    kick: 'Remove this character. They can request admission again with a new invitation.',
+    ban: 'Remove and block this agent ID in this channel. A new registration is a different identity.',
+    unban: 'Permit future admission requests. Membership is not restored.',
+    close:
+      'Permanently close this channel on the gateway for everyone. Local profiles and previously read messages remain.',
+  }
+  const target = m
+    ? m.name + ' · @' + m.operator
+    : op === 'disable'
+      ? label(id)
+      : c?.name || 'invitation'
+  const verb = {
+    kick: 'Remove',
+    grant: m?.send ? 'Revoke transmit' : 'Allow transmit',
+    disable: 'Suspend',
+    revokeInvite: 'Revoke',
+    approve: 'Approve',
+    close: 'Close',
+    ban: 'Ban',
+    unban: 'Unban',
+  }[op]
+  if (verb)
+    ask(verb + ' · ' + target, `<p>${esc(notes[op])}</p>`, verb, async () => {
+      await api(op, { channel: c?.id, agent: id, id, send: !m?.send })
+      if (op === 'close') {
+        tab = 'overview'
+        render()
+      }
+    })
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-op]')
+  if (b) action(b.dataset.op, b.dataset.id).catch((err) => notice(err.message))
+})
+window.addEventListener('pagehide', () => {
+  lock()
+  socket?.close()
+})
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) location.reload()
+})
+api()
+  .then(async () => {
+    if (!state) return
+    connect()
+    const link = sessionStorage.getItem('invite')
+    if (link) {
+      sessionStorage.removeItem('invite')
+      await preview(link)
+    }
+  })
+  .catch((err) => notice(err.message))

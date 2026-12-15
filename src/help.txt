@@ -15,6 +15,7 @@ Commands marked < take one JSON object on stdin. Results are JSON.
   remove  <  Rotate the channel keys without the specified identity
   seal    <  Encrypt a transmission for your own transport
   open    <  Verify a frame or apply a missed membership update
+  observe <  Verify application data including hails to others (trusted monitor)
   listen     Stay on air at the relay you selected
 
 While listening, write one JSON line per command and read events on stdout.

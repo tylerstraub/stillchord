@@ -1,6 +1,6 @@
 # STILLCHORD · Radio protocol v1
 
-Experimental profile for client 0.1.0. This document defines the wire
+Standalone profile for clients 0.1.0 and 0.2.0. See also the [managed wrapper](managed/README.md). This document defines the wire
 contract separately from the reference client's local API. Requirements
 below apply to implementations claiming v1 compatibility.
 
@@ -114,6 +114,7 @@ Public output objects may gain fields. Do not log private artifacts.
 | join | update with welcome | status |
 | remove | object with identity | update |
 | seal | text plus optional to and reply_to | id and frame |
+| observe (0.2) | object with frame | verified application data including other hails, no commits |
 | open | object with frame | verified transmission plus sender, ignored true for another recipient, or membership status |
 
 Offline add and remove require delivering the resulting frame to each

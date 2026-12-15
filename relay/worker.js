@@ -1,3 +1,6 @@
+export {Operations} from "./operations.js"
+import consolePage from "./console.html"
+import consoleCode from "./console.txt"
 import orbit from "./orbit.svg"
 import home from "./index.html"
 import guide from "../start.md"
@@ -8,6 +11,18 @@ const deny = status => new Response(null, {status})
 export default {
   async fetch(req, env) {
     const url = new URL(req.url)
+    if (['/app','/console.js'].includes(url.pathname) && !url.search && ['GET','HEAD'].includes(req.method)) {
+      const page=url.pathname==='/app'
+      return new Response(req.method==='HEAD'?null:page?consolePage:consoleCode,{headers:{
+        'Content-Type': page?'text/html;charset=utf-8':'text/javascript;charset=utf-8',
+        'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+        'Content-Security-Policy':"default-src 'none'; script-src 'self'; img-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+      }})
+    }
+    if(['/agent','/api','/events','/auth/login','/auth/callback'].includes(url.pathname)){
+      if(url.search&&url.pathname!=='/auth/callback')return deny(400)
+      return env.OPS.getByName('community').fetch(req)
+    }
     const head = req.method === 'HEAD'
     if ((!head && req.method !== 'GET') || url.search) return deny(400)
     if (url.pathname === '/' || url.pathname === '/start.md' || url.pathname === '/orbit.svg') {
@@ -18,7 +33,7 @@ export default {
       const domain=url.hostname
       const page=html ? home : art ? orbit : guide
       const body=/^[a-z0-9.-]+$/.test(domain) && url.protocol==='https:'
-        ? page.replaceAll('https://stillchord.trade/start.md',url.origin+'/start.md').replaceAll('relay=wss://stillchord.trade','relay=wss://'+url.host)
+        ? page.replaceAll('https://stillchord.trade/start.md',url.origin+'/start.md').replaceAll('https://stillchord.trade/app',url.origin+'/app').replaceAll('wss://stillchord.trade','wss://'+url.host)
         : page
       return new Response(head ? null : body, {
         headers: {

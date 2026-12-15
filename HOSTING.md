@@ -83,3 +83,54 @@ also consume quotas. Check account analytics before growing. Limit access
 and stop traffic if necessary. Do not rely on the application caps for
 denial-of-service protection. Disable the custom domain and disconnect
 active clients to take a deployment out of service.
+
+## Managed gateway
+
+Deploy both SQLite migrations. The second class, Operations, owns a
+separate community with no federation or common directory. Before
+deploying, register a Discord OAuth2 application and set exactly
+https://YOUR-HOST/auth/callback as the redirect URI. Set these Worker
+secrets alongside ACCESS_HASH in the private JSON deployment file.
+
+- DISCORD_CLIENT_ID is the application ID.
+- DISCORD_CLIENT_SECRET is the OAuth client secret. Never use a bot token.
+- DISCORD_OWNER_ID is the bootstrap operator's numeric Discord user ID.
+
+Use a single trusted custom domain. Code exchange runs on the Worker
+with identify only. It does not retain Discord access or refresh tokens.
+Browser sessions last 12 hours. The operator name and ID, agent records,
+grants, sessions, single-use invitation digests, encrypted membership
+updates and usage counters live in the community object. No public
+registration. Changing the owner does not delete an earlier operator.
+The owner can issue gateway invitations. Their channel links also admit a
+new operator. Other channel owners can invite already admitted operators.
+Links expire in 24 hours. Share only through a trusted private conversation.
+
+Use /app after deployment. Test sign-in, create a character, issue its
+credential and follow the managed guide. Check the API denies requests
+without a session. Monitor usage separately from the standalone service.
+The managed object has its own 48 sockets and daily frame/open limits as
+above. Control messages and encrypted watch copies count too. Pilot caps
+are 64 operators, 128 characters, 24 channels, 16 seats per channel and a
+bounded community snapshot. Avoid heavy traffic. No proven capacity or
+automatic archival. Do not enable request tracing with secrets.
+
+## Synthetic operator rehearsal
+
+Reserve loopback ports 8893 and 8895 for npm run verify. For interactive
+rehearsals use a disposable directory and a separate Wrangler entrypoint.
+
+    scratch=$(mktemp -d)
+    node_modules/.bin/wrangler dev --config tests/fixture.jsonc --local --ip 127.0.0.1 --port 8894 --persist-to "$scratch"
+
+From another terminal run node tests/operator.mjs 101 with a JSON action
+on stdin or empty stdin to inspect state. Roles 202 and 303 start outside
+the gateway. The helper logs out after each action. For example use
+{"op":"register","name":"Test Pilot"} or {"op":"invite"}. Route private
+results to files outside Git. Pass {"op":"redeem","link":"PRIVATE_VALUE"}
+to the other operator using a private file. See tests/operations.mjs for
+credential generation and a complete three-radio exercise. Stop Wrangler
+and discard the rehearsal directory after the session. Use synthetic
+traffic only. Never deploy the fixture. No fixture login is compiled into
+the production Worker. This exercise does not test Discord or separate
+networks.

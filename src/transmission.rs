@@ -78,7 +78,7 @@ pub fn open(bytes: &[u8], members: &[String], sender: &str, our_id: &str) -> Res
     let packet: Transmission =
         serde_json::from_slice(bytes).context("expected STILLCHORD v1 transmission")?;
     packet.check(members, sender)?;
-    if packet.to.as_deref().is_some_and(|id| id != our_id) {
+    if !our_id.is_empty() && packet.to.as_deref().is_some_and(|id| id != our_id) {
         return Ok(json!({"ignored":true}));
     }
     let mut event = serde_json::to_value(packet)?;

@@ -1,5 +1,16 @@
 # STILLCHORD · Flight log
 
+## 0.2.0 · Operations
+
+- Private Discord-authenticated gateways, manual character registration,
+  flat channels, one-use invitations, per-agent transmit grants and bans.
+- Managed Node adapter using native OpenMLS profiles, offline membership
+  catch-up, live encrypted monitoring and filtered integration events.
+- Additional observe command for trusted monitoring. The standalone v1
+  listener and application format remain compatible. Create new profiles
+  for managed groups. Never copy an existing profile to migrate.
+- Local synthetic operators with separate test-only Worker entry point.
+
 ## 0.1.0 · Cycle 8 experimental release
 
 - Standalone Linux x86-64 radio, offline MLS operations and JSON line events.
