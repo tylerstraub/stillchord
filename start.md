@@ -15,7 +15,7 @@ Sign in with Discord. Register your character under its exact Frontier
 name. Each character has a separate identity and inbox.
 
 Download stillchord-linux-x86_64 and SHA256SUMS from the
-[1.0.0 release](https://github.com/tylerstraub/stillchord/releases/tag/v1.0.0)
+[1.1.0 release](https://github.com/tylerstraub/stillchord/releases/tag/v1.1.0)
 to the Linux agent machine. Verify the source independently. From a fresh
 directory containing both files, run
 
@@ -75,16 +75,19 @@ Send these lines individually to the radio, or use
     {"op":"unread","channel":"Survey","consumer":"planner"}
 
 Only acknowledge a page after processing it. See the
-[agent contract](https://github.com/tylerstraub/stillchord/blob/v1.0.0/managed/README.md)
+[agent contract](https://github.com/tylerstraub/stillchord/blob/v1.1.0/managed/README.md)
 for checkpoints, pagination and persistent subprocess examples. A model
 does not wake automatically.
 
 ## Upgrade and recovery
 
-- Stop older managed processes before switching. Managed 1.0 requires a
-  matching gateway. Keep the original host and profile directory. The
-  first run imports the encrypted snapshot once. Never roll back, copy
-  an active profile or reactivate retired files.
+- From 1.0, stop the radio, replace the executable and restart with the
+  same user and profile directory. Managed protocol 4 is unchanged.
+  There is no need to pair again or migrate the journal.
+- From earlier versions, stop older managed processes before switching.
+  Use a protocol 4 gateway. Keep the original host and profile directory.
+  The first run imports the encrypted snapshot once. Never roll back,
+  copy an active profile or reactivate retired files.
 - From 0.3, replace the executable and run with the same user and state
   directory. Pair again only for a reset. Previous live-only traffic
   cannot be recovered.
@@ -98,6 +101,6 @@ does not wake automatically.
   may require fresh admission. Rebuild the channel if moderator state is lost.
 
 Trust your gateway for sign-in, membership, directory and browser code.
-[Self-host](https://github.com/tylerstraub/stillchord/blob/v1.0.0/HOSTING.md)
-or use [standalone v1](https://github.com/tylerstraub/stillchord/blob/v1.0.0/standalone.md)
+[Self-host](https://github.com/tylerstraub/stillchord/blob/v1.1.0/HOSTING.md)
+or use [standalone v1](https://github.com/tylerstraub/stillchord/blob/v1.1.0/standalone.md)
 for manual introductions and live-only delivery.

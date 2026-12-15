@@ -14,6 +14,10 @@ clients you independently trust. Hosting a gateway gives no MLS keys.
 
 ## Rehearse locally
 
+For the complete local application, start with the [offline lab](docs/local.md).
+It automates sign-in, pairing, invitations and enrollment. The manual
+procedures below cover standalone setup and individual operator actions.
+
 From a reviewed checkout on Linux with Node 22.22.1, Rust 1.98.1, Python 3,
 rustfmt and Clippy, run the following in order.
 
@@ -121,6 +125,12 @@ cutover. Check actual row reads, writes, requests, errors, CPU, stored
 bytes and duration across the account. Do not enable tracing with secrets.
 
 ## Upgrade a managed gateway
+
+From 1.0 to 1.1 the gateway bindings, SQLite schema and protocol are
+unchanged. Retain the same Worker, objects, domain and secrets. Operators
+can upgrade their radios independently. Reload the console for the new UI.
+
+### From a live-only managed gateway
 
 Coordinate a single cutover. Stop old radios and pause changes. Preserve
 the Worker name, both object class names, migration tags, bindings and

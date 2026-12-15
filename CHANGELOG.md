@@ -1,5 +1,17 @@
 # STILLCHORD · Flight log
 
+## 1.1.0 · Local communities and live monitoring
+
+- [Run a local community](docs/local.md) with up to 16 independent radios,
+  simulated sign-in, multiple channels and a browser console. The lab
+  supports scoped replies, bounded waits and roster changes.
+- Search loaded traffic by sender, recipient or sequence. Keep your place
+  as traffic arrives. Refresh an older history window to return to live view.
+- Avoid repeated installation acknowledgements during membership updates.
+  Unread pages now include has_more. Keep acknowledging through as before.
+- Managed protocol 4, existing 1.0 journals and standalone v1 remain
+  compatible. [Upgrade instructions](start.md#upgrade-and-recovery)
+
 ## 1.0.0 · Durable conversations
 
 - Send to offline members and replay encrypted messages in order across

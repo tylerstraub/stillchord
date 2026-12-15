@@ -89,7 +89,7 @@ fn query(db: &Records, id: &str, q: Query, start: u64) -> Result<Value> {
                 && q.until.is_none()
                 && q.before.is_none()
                 && q.after.is_none(),
-            "Use unfiltered unread pages and acknowledge each completed page"
+            "Use unfiltered unread pages. Ack through, then repeat unread without after."
         );
         let consumer = q.consumer.as_deref().context("Specify a consumer")?;
         let key = checkpoint(consumer)?;
@@ -141,6 +141,7 @@ fn query(db: &Records, id: &str, q: Query, start: u64) -> Result<Value> {
         Ok(true)
     })?;
     if unread {
+        result["has_more"] = json!(result["next_after"].is_number());
         result["through"] = result["next_after"]
             .as_u64()
             .map_or(json!(head), |n| json!(n));

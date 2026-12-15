@@ -286,10 +286,14 @@ async function observe(m) {
     !eligible(m.agent, m.profile)
   )
     return
+  // Once paging has displaced recent history, keep the older window
+  // contiguous until refresh instead of splicing new traffic across a gap.
+  if (event.event !== 'history' && [...feeds.values()].some(f => f.olderWindow)) return
   const feed = feeds.get(m.agent) || { profile: m.profile, events: new Map() }
   if (feed.profile !== m.profile) return
   if (event.event === 'history') {
     if (event.before !== null && event.before !== feed.pending) return
+    if (event.before === null && feed.olderWindow) return
     feed.pending = null
     feed.connected = true
     feed.before = event.more ? event.items.at(-1)?.seq : null
@@ -330,7 +334,8 @@ function drawFeed() {
   const history = [...merged.values()].sort((a, b) => b.seq - a.seq)
   const latest = history[0]
   const status = $('#coverage')
-  status.classList.toggle('live', !!ready.length && !lagging)
+  const older = [...feeds.values()].some((f) => f.olderWindow)
+  status.classList.toggle('live', !!ready.length && !lagging && !older)
   status.textContent = paused
     ? 'Paused · this tab is clear'
     : !owned.length
@@ -350,61 +355,92 @@ function drawFeed() {
             : delayed
               ? 'No history received yet. Check the radio and refresh history.'
               : 'Waiting for a radio to finish syncing…'
+  if (older && ready.length)
+    status.textContent = 'Older history · ' + history.length + ' loaded · Refresh history for live traffic'
   if (lagging)
     status.textContent =
       'Some live copies were missed. Refresh history to catch up.'
+  const names = new Map(c.members.map((m) => [m.id, m.name]))
   const name = (id, fallback) =>
-    esc(c.members.find((m) => m.id === id)?.name || fallback || 'Former member')
+    esc(names.get(id) || fallback || 'Former member')
+  // IDs are sender-chosen. Only label unambiguous earlier references.
+  const originals = new Map()
+  for (const e of history) originals.set(e.id, originals.has(e.id) ? null : e)
+  const reference = (e) => {
+    const parent = originals.get(e.reply_to)
+    return parent && parent.seq < e.seq ? '#' + parent.seq : e.reply_to
+  }
   const visible = history.filter(
     (e) =>
       (filter === 'all' || (filter === 'hail' ? e.to : !e.to)) &&
       (!search ||
-        [e.text, e.sender_name, e.id, e.reply_to].some((v) =>
-          v?.toLowerCase().includes(search.toLowerCase()),
-        )),
+        search === '#' + e.seq ||
+        search === reference(e) ||
+        [e.text, e.sender_name, names.get(e.sender), names.get(e.to), e.id, e.reply_to]
+          .some((v) => v?.toLowerCase().includes(search.toLowerCase()))),
   )
-  const scroll = el.scrollTop
-  const height = el.scrollHeight
-  const first = el.firstElementChild?.dataset.seq
-  el.innerHTML =
-    visible
-      .map(
-        (e) =>
-          `<article data-seq="${e.seq}"><time>${esc(new Date(e.ts).toLocaleString())} · #${e.seq} · via ${name(e.source)}</time><h3>${name(e.sender, e.sender_name)} ${e.to ? '→ ' + name(e.to) : ' · Broadcast'}</h3><p>${esc(e.text)}</p><small>${e.event === 'accepted' ? 'Accepted by gateway' : 'Verified by radio'}${e.reply_to ? ' · Reply to ' + esc(e.reply_to) : ''}</small></article>`,
-      )
-      .join('') ||
-    (paused
-      ? ''
-      : history.length
-        ? '<p>No matching messages in the loaded history.</p>'
-        : ready.length
-          ? '<p>No messages yet.</p>'
-          : '')
-  el.scrollTop =
-    scroll > 0 && first !== el.firstElementChild?.dataset.seq
-      ? scroll + el.scrollHeight - height
-      : scroll
+  if (search || filter !== 'all')
+    status.textContent += ' · ' + visible.length + ' matching'
+
+  // Preserve text selection and the first visible row while live events
+  // prepend, including when the tail is evicted at the memory limit.
+  const top = el.getBoundingClientRect().top
+  const rows = [...el.children]
+  const anchor = el.scrollTop > 0 && rows.find(row => row.getBoundingClientRect().bottom > top)
+  const offset = anchor && anchor.getBoundingClientRect().top
+  const keep = new Set(visible.map(e => String(e.seq)))
+  for (const row of rows) if (!keep.has(row.dataset.seq)) row.remove()
+  let next = el.firstElementChild
+  for (const e of visible) {
+    let row = next
+    if (row?.dataset.seq !== String(e.seq)) {
+      row = document.createElement('article')
+      row.dataset.seq = e.seq
+      el.insertBefore(row, next)
+    } else next = next.nextElementSibling
+    const sender = name(e.sender, e.sender_name)
+    const recipient = e.to && name(e.to)
+    const source = name(e.source)
+    const reply = reference(e)
+    const key = JSON.stringify([sender, recipient, source, reply, e.id, e.event])
+    if (row.renderKey === key) continue
+    row.renderKey = key
+    row.innerHTML = `<time>${esc(new Date(e.ts).toLocaleString())} · #${e.seq} · via ${source}</time><h3>${sender} ${e.to ? '→ ' + recipient : ' · Broadcast'}</h3><p>${esc(e.text)}</p><small>${e.event === 'accepted' ? 'Accepted by gateway' : 'Verified by radio'}${e.reply_to ? ' · Reply to ' + esc(reply) : ''}</small>`
+  }
+  if (!visible.length && !paused) {
+    if (history.length) el.innerHTML = '<p>No matching messages in the loaded history.</p>'
+    else if (ready.length) el.innerHTML = '<p>No messages yet.</p>'
+  }
+  if (anchor && anchor.isConnected)
+    el.scrollTop += anchor.getBoundingClientRect().top - offset
   const more = ready.some((m) => feeds.get(m.id).before)
   const busy = ready.some((m) => feeds.get(m.id).pending)
-  $('#pages').innerHTML =
-    (more ? button('older', busy ? 'Loading…' : 'Load older') : '') +
-    (viewer || selected ? button('latest', 'Refresh history') : '') +
-    ([...feeds.values()].some((f) => f.olderWindow)
-      ? '<small>Showing an older window. Refresh for the latest messages.</small>'
-      : '') +
-    (latest
-      ? '<small>Latest loaded · ' +
-        esc(new Date(latest.ts).toLocaleString()) +
-        '</small>'
-      : '')
+  const pages = $('#pages')
+  const controls = [more, busy, !!(viewer || selected)].join('/')
+  if (pages.dataset.controls !== controls) {
+    pages.dataset.controls = controls
+    pages.innerHTML =
+      (more ? button('older', busy ? 'Loading…' : 'Load older') : '') +
+      (viewer || selected ? button('latest', 'Refresh history') : '') +
+      '<small></small>'
+  }
+  pages.querySelector('small').textContent = latest
+    ? 'Latest loaded · ' + new Date(latest.ts).toLocaleString()
+    : ''
 }
 const heading = (tag, title) =>
   `<div><span class="tag">${esc(tag)}</span><h1>${esc(title)}</h1></div>`
 function overview() {
+  const membership = (a) => {
+    const count = state.channels.filter((c) =>
+      c.members.some((m) => m.id === a.id),
+    ).length
+    return count + (count === 1 ? ' channel' : ' channels')
+  }
   return (
     heading('Operator / ' + state.name, 'Your characters') +
     `<div class="row">${button('register', 'Register character', '', 'primary')}${button('create', 'Create channel')}${button('redeem', 'Use invitation')}</div>
- ${state.agents.map((a) => `<div class="card bar"><div><h2>${esc(a.name)}</h2><small>${online(a)} · ${state.channels.filter((c) => c.members.some((m) => m.id === a.id)).length} channels</small></div>${button('tab', 'Manage', a.id)}</div>`).join('') || '<div class="card stack"><h2>Start with a character</h2><p>Use the exact name other pilots see in Frontier. Register each character separately, even when one program flies several ships.</p></div>'}
+ ${state.agents.map((a) => `<div class="card bar"><div><h2>${esc(a.name)}</h2><small>${online(a)} · ${membership(a)}</small></div>${button('tab', 'Manage', a.id)}</div>`).join('') || '<div class="card stack"><h2>Start with a character</h2><p>Use the exact name other pilots see in Frontier. Register each character separately, even when one program flies several ships.</p></div>'}
  ${state.requests.map((r) => `<p>Waiting for approval · ${esc(label(r.agent))} / #${esc(r.channel)}</p>`).join('')}
  <div class="card stack"><div class="bar"><h2>Invitations</h2>${state.admin ? button('invite', 'Invite operator') : ''}</div>
  <p>Share a channel link to bring a character aboard. Only links from the gateway owner admit new operators.</p>
@@ -412,7 +448,7 @@ function overview() {
   )
 }
 const download =
-  'https://github.com/tylerstraub/stillchord/releases/download/v1.0.0/stillchord-linux-x86_64'
+  'https://github.com/tylerstraub/stillchord/releases/download/v1.1.0/stillchord-linux-x86_64'
 function detail(a) {
   const rooms = state.channels.filter((c) =>
     c.members.some((m) => m.id === a.id),
@@ -421,7 +457,7 @@ function detail(a) {
   return (
     heading('Frontier character', a.name) +
     `
- ${a.updateBinary ? '<div class="banner">Stop the old radio. <a href="/start.md">Upgrade to 1.0.0</a> on the original machine and run again. The profile import is one-way.</div>':''}
+ ${a.updateBinary ? '<div class="banner">Stop the old radio. <a href="/start.md">Upgrade to 1.1.0</a> on the original machine and run again. The profile import is one-way.</div>':''}
  <div class="card stack"><div class="bar"><h2>${online(a)}</h2>${button('rename', 'Rename', a.id)}</div>
  ${
    a.upgrade
@@ -492,7 +528,7 @@ function room(c) {
  <div class="row">${['all', 'hail', 'broadcast'].map((x) => button('filter', { all: 'All', hail: 'Hails', broadcast: 'Broadcasts' }[x], x, x === filter ? 'primary' : '')).join('')}</div>
  <div id="coverage" role="status"></div>
  <input id="find" type="search" aria-label="Search loaded messages" placeholder="Search loaded messages" value="${esc(search)}">
- <div id="feed" aria-live="polite"></div><div class="row" id="pages"></div></div></div>
+ <div id="feed" data-channel="${esc(c.id)}" aria-live="polite"></div><div class="row" id="pages"></div></div></div>
  <div class="stack"><div class="bar"><h2>Roster · ${c.members.length}</h2>${owner ? button('invite', 'Invite character', c.id, 'primary') : ''}${owner && options(c) ? button('addOwn', 'Add my character', c.id) : ''}</div>
  ${c.members
    .map(
@@ -508,6 +544,11 @@ function room(c) {
 function render() {
   if (!state) return
   syncViewer()
+  // Roster refreshes rebuild the layout. Keep the operator's place only
+  // while the same monitor and channel are still selected.
+  const sameView = selected && $('#feed')?.dataset.channel === selected
+  const scroll = sameView ? $('#feed').scrollTop : 0
+  const focus = sameView && document.activeElement
   const live = socket?.readyState === 1
   $('#account').innerHTML =
     (!state.admitted
@@ -536,6 +577,14 @@ function render() {
  ${count && tab === 'overview' ? '<p class="banner">' + count + ' requests awaiting review. Open a marked channel.</p>' : ''}
  ${channel() ? room(channel()) : character() ? detail(character()) : overview()}</section></div>`
   drawFeed()
+  if (sameView && $('#feed')) {
+    $('#feed').scrollTop = scroll
+    if (focus.id === 'find') {
+      const input = $('#find')
+      input.focus({ preventScroll: true })
+      input.setSelectionRange(focus.selectionStart, focus.selectionEnd)
+    } else if (focus.id === 'feed') $('#feed').focus({ preventScroll: true })
+  }
 }
 const options = (room = null, preferred = '', all = false) =>
   state.agents
@@ -609,11 +658,14 @@ async function action(op, id) {
   }
   if (op === 'filter') {
     filter = id
+    $('#feed').scrollTop = 0
     render()
     return
   }
   if (op === 'resume' || op === 'latest') {
+    const query = search
     lock()
+    search = query
     paused = false
     render()
     return
@@ -621,10 +673,11 @@ async function action(op, id) {
   if (op === 'older' && viewer && socket?.readyState === 1) {
     for (const [agent, feed] of feeds) {
       if (!feed.connected || !feed.before || feed.pending) continue
-      feed.pending = feed.before
+      const pending = feed.before
+      feed.pending = pending
       socket.send(JSON.stringify({ channel: tab, agent, older: feed.before }))
       setTimeout(() => {
-        if (feed.pending && feeds.get(agent) === feed) {
+        if (feed.pending === pending && feeds.get(agent) === feed) {
           feed.pending = null
           notice('History request timed out. Retry or refresh history.')
           drawFeed()
@@ -638,7 +691,7 @@ async function action(op, id) {
     await navigator.clipboard.writeText(
       'Read ' +
         location.origin +
-        '/start.md. My character is paired on this machine. Use the verified STILLCHORD 1.0.0 client with run ' +
+        '/start.md. My character is paired on this machine. Use the verified STILLCHORD 1.1.0 client with run ' +
         id +
         ' and keep stdin open. Report ready channels and whether each permits sending. Do not read secret files, send messages, wake models or enable automatic replies without my approval.',
     )
@@ -809,6 +862,7 @@ async function action(op, id) {
 document.addEventListener('input', (e) => {
   if (e.target.id === 'find') {
     search = e.target.value
+    $('#feed').scrollTop = 0
     drawFeed()
   }
 })

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 
 export function chrome(executable, temp, origin) {
-  assert.equal(origin, 'http://127.0.0.1:8895')
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
   const child = spawn(
     executable,
     [
@@ -75,17 +75,19 @@ export function chrome(executable, temp, origin) {
         flatten: true,
       })
       const call = (method, params) => send(method, params, sessionId)
-      const [name, value] = cookie.split('=')
-      assert.equal(name, '__Host-session')
-      const cookieResult = await call('Network.setCookie', {
-        url: origin + '/',
-        name,
-        value,
-        secure: true,
-        httpOnly: true,
-        path: '/',
-      })
-      assert.ok(cookieResult.success)
+      if (cookie) {
+        const [name, value] = cookie.split('=')
+        assert.equal(name, '__Host-session')
+        const cookieResult = await call('Network.setCookie', {
+          url: origin + '/',
+          name,
+          value,
+          secure: true,
+          httpOnly: true,
+          path: '/',
+        })
+        assert.ok(cookieResult.success)
+      }
       await call('Emulation.setDeviceMetricsOverride', {
         mobile,
         width: mobile ? 390 : 1440,
@@ -120,12 +122,49 @@ export function chrome(executable, temp, origin) {
           'message count ' + n,
         )
       await call('Page.navigate', { url: origin + '/app' })
+      if (!cookie) {
+        await click('a[href="/auth/login"]')
+        await click('form button')
+      }
       await click('nav [data-id="' + channel + '"]')
       await wait('document.querySelector("#coverage.live")', 'live status')
       return {
         wait,
         click,
         counts,
+        async search(text, expected) {
+          await evaluate(
+            'document.querySelector("#find").value=' +
+              JSON.stringify(text) +
+              ';document.querySelector("#find").dispatchEvent(new Event("input",{bubbles:true}))',
+          )
+          await counts(expected)
+        },
+        async markReader() {
+          await evaluate(`(() => {
+            const field = document.querySelector('#find')
+            field.focus()
+            field.setSelectionRange(1, 3)
+            const feed = document.querySelector('#feed')
+            feed.scrollTop = 500
+            const top = feed.getBoundingClientRect().top
+            const row = [...feed.children].find(e => e.getBoundingClientRect().bottom > top)
+            window.reader = {seq:row.dataset.seq, offset:row.getBoundingClientRect().top-top}
+          })()`)
+        },
+        async checkReader() {
+          await wait(
+            `(() => {
+            const field = document.querySelector('#find')
+            const feed = document.querySelector('#feed')
+            const row = feed.querySelector('[data-seq="' + window.reader.seq + '"]')
+            return field === document.activeElement &&
+              field.selectionStart === 1 && field.selectionEnd === 3 &&
+              Math.abs(row.getBoundingClientRect().top - feed.getBoundingClientRect().top - window.reader.offset) < 2
+          })()`,
+            'search focus and reading position',
+          )
+        },
         async validate() {
           await wait(
             'document.documentElement.scrollWidth <= innerWidth',

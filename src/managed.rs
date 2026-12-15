@@ -204,7 +204,7 @@ pub fn run(args: &[String]) -> Result<()> {
             .context("Connection timed out")?
             .map_err(|_|anyhow::anyhow!("Connection refused. Check the gateway, stop other sessions or request a new connection code."))?;
         let mut radio=Radio{id,path,channels:vec![],watching:HashSet::new(),last:Value::Null,
-            snapshot: Value::Null, clock:Instant::now(), waiting:HashSet::new(), sent:HashSet::new()};
+            snapshot: Value::Null, clock:Instant::now(), waiting:HashSet::new(), installing: HashSet::new(), sent:HashSet::new()};
         let initial=timeout(WAIT,socket.next()).await?.context("Gateway closed")??;
         let first:Value=serde_json::from_str(initial.to_text()?)?;
         radio.verify(&first)?;
@@ -364,6 +364,7 @@ struct Radio {
     snapshot: Value,
     clock: Instant,
     waiting: HashSet<String>,
+    installing: HashSet<Value>,
     sent: HashSet<String>,
 }
 fn resolve<'a>(list: impl Iterator<Item = &'a Value>, name: &str) -> Result<&'a Value> {
@@ -458,12 +459,21 @@ impl Radio {
             }
         }
         self.watching = watching;
+        // Each peer installation triggers another snapshot. Until ours is
+        // reflected, don't spend a send credit repeating the same ack.
+        // The set is scoped to this connection and only pending epochs.
+        let mut installing = HashSet::new();
         posts.retain(|post| {
+            if post["type"] == "installed" {
+                installing.insert(post.clone());
+                return !self.installing.contains(post);
+            }
             post["type"] != "resume"
                 || self
                     .waiting
                     .insert(post["profile"].as_str().unwrap().to_owned())
         });
+        self.installing = installing;
         let status = json!({"agent":self.id,"name":msg["name"],"channels":ready});
         if status != self.last {
             emit("ready", status.clone())?;

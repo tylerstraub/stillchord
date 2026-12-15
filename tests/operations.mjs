@@ -162,6 +162,8 @@ try {
     [2],
   )
   assert.equal(firstUnread.through, 2)
+  assert.equal(firstUnread.has_more, true)
+  assert.equal(firstUnread.next_after, 2)
   assert.equal(
     (await query(resumed, 'ack', { consumer: 'planner', through: 2 }))
       .acknowledged,
