@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import WebSocket from 'ws'
 import {reserve,consume} from '../relay/limits.js'
 
+const binary=process.env.STILLCHORD_BIN || './target/debug/stillchord'
 const temp=mkdtempSync(tmpdir()+'/stillchord-')
 const live=process.argv[2]==='--live'
 const origin=live?'wss://stillchord.trade':'ws://127.0.0.1:8893'
@@ -20,7 +21,7 @@ const radios=[],sockets=[]
 let worker
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 function cli(user,cmd,input={}) {
-  const r=spawnSync('./target/debug/stillchord',[temp+'/'+user,cmd],{input:JSON.stringify(input),encoding:'utf8'})
+  const r=spawnSync(binary,[temp+'/'+user,cmd],{input:JSON.stringify(input),encoding:'utf8'})
   assert.equal(r.status,0,r.stderr)
   return JSON.parse(r.stdout)
 }
@@ -36,7 +37,7 @@ async function start() {
   throw Error('Local Worker unavailable')
 }
 async function agent(user){
-  const p=spawn(process.execPath,['radio.mjs',temp+'/'+user,origin,access],{stdio:['pipe','pipe','inherit']})
+  const p=spawn(binary,[temp+'/'+user,'listen',access,origin],{stdio:['pipe','pipe','inherit']})
   radios.push(p)
   const lines=createInterface({input:p.stdout})[Symbol.asyncIterator]()
   async function expect(event){
@@ -65,6 +66,24 @@ function connect(route,key=token,extra={}){
   const ws=new WebSocket(origin+'/v1/'+route,{headers:{Authorization:'Bearer '+key,...extra}})
   sockets.push(ws)
   return ws
+}
+async function checkHook(command,example,peer,sender,cliIdentity){
+  const hook=spawn(command,[example,binary,temp+'/b',access,origin,peer],{stdio:['ignore','pipe','inherit']})
+  radios.push(hook)
+  const exit=once(hook,'close')
+  const lines=createInterface({input:hook.stdout})[Symbol.asyncIterator]()
+  let timer
+  const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Hook timeout')),15000)})
+  try{
+    const next=async()=> (await Promise.race([lines.next(),deadline])).value
+    assert.equal(await next(),'ready')
+    sender.send({text:'broadcast should not wake'})
+    await sender.expect('submitted')
+    sender.send({to:cliIdentity,text:'test one wake'})
+    await sender.expect('submitted')
+    assert.equal(await next(),'hail')
+    assert.deepEqual(await Promise.race([exit,deadline]),[0,null])
+  }finally{clearTimeout(timer)}
 }
 try{
   let budget
@@ -130,6 +149,19 @@ try{
       assert.ok(msg.sender===sender.status.identity && msg.text===payload)
     }
   }
+  // c's next event must be the following broadcast, never the hail.
+  a.send({text:'directed signal',to:ids.b})
+  const first=await a.expect('submitted')
+  const hail=await b.expect('hail')
+  assert.ok(hail.id===first.id && hail.sender===ids.a && hail.to===ids.b && hail.text==='directed signal')
+  b.send({text:'ack',to:ids.a,reply_to:hail.id})
+  await b.expect('submitted')
+  const ack=await a.expect('hail')
+  assert.ok(ack.sender===ids.b && ack.reply_to===first.id)
+  a.send({text:'marker'})
+  await a.expect('submitted')
+  for(const peer of [b,c])assert.equal((await peer.expect('received')).text,'marker')
+  console.log('PASS hail, correlated reply and quiet bystander')
   console.log('PASS admission, encrypted three-agent traffic, sender verification')
   await c.stop()
   a.send({remove:{identity:ids.c}})
@@ -148,7 +180,11 @@ try{
   const close=once(wrong,'close')
   wrong.send('unsupported')
   assert.equal((await close)[0],1008)
-  await Promise.all([a.stop(),b.stop()])
+  await b.stop()
+  await checkHook('python3','examples/listen.py',ids.a,a,ids.b)
+  await checkHook(process.execPath,'examples/listen.mjs',ids.a,a,ids.b)
+  console.log('PASS Python and Node wake hooks')
+  await a.stop()
   console.log('PASS clean WebSocket close, process exit and stable identity on restart')
   console.log('PASS isolated route, offline removal, idle recovery, stale peer rejection and catch-up')
 }finally{

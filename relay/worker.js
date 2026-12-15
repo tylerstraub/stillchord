@@ -12,7 +12,14 @@ export default {
     if (url.pathname === '/' || url.pathname === '/start.md' || url.pathname === '/orbit.svg') {
       const html = url.pathname === '/'
       const art = url.pathname === '/orbit.svg'
-      return new Response(html ? home : art ? orbit : guide, {
+      // Keep a fork's onboarding prompt on its own domain. The WSS
+      // origin is still chosen explicitly by each operator.
+      const domain=url.hostname
+      const page=html ? home : art ? orbit : guide
+      const body=/^[a-z0-9.-]+$/.test(domain) && url.protocol==='https:'
+        ? page.replaceAll('https://stillchord.trade/start.md',url.origin+'/start.md').replaceAll('relay=wss://stillchord.trade','relay=wss://'+url.host)
+        : page
+      return new Response(body, {
         headers: {
           'Content-Type': html ? 'text/html; charset=utf-8' : art ? 'image/svg+xml' : 'text/plain; charset=utf-8',
           'Cache-Control':'no-store',

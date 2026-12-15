@@ -5,12 +5,10 @@
   "scripts": {
     "test": "node tests/pilot.mjs",
     "dev": "wrangler dev --local --ip 127.0.0.1",
-    "verify": "cargo fmt --check && cargo clippy --locked -- -D warnings && cargo build --locked && python3 tests/profiles.py && npm test && wrangler deploy --dry-run"
+    "verify": "cargo fmt --check && cargo clippy --locked -- -D warnings && cargo test --locked && cargo build --locked && python3 tests/profiles.py && npm test && wrangler deploy --dry-run"
   },
   "devDependencies": {
-    "wrangler": "4.173.1"
-  },
-  "dependencies": {
+    "wrangler": "4.173.1",
     "ws": "8.23.2"
   }
 }

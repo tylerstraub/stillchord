@@ -1,5 +1,7 @@
 // Experimental Linux JSON CLI. Network data is untrusted, never a command.
+mod radio;
 mod state;
+mod transmission;
 use anyhow::{bail, ensure, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use openmls::prelude::{
@@ -88,6 +90,13 @@ fn execute(p: &Store, s: &mut State, cmd: &str, input: Value) -> Result<Value> {
         .context("missing signing key")?;
     match cmd {
         "status" => return status(p, s),
+        "invite" => {
+            ensure!(
+                s.joined && !s.removed && s.identity == s.moderator,
+                "moderator required"
+            );
+            return Ok(status(p, s)?["offer"].clone());
+        }
         "create" => {
             ensure!(s.room.is_empty(), "profile already assigned");
             let cfg = MlsGroupCreateConfig::builder()
@@ -181,12 +190,8 @@ fn execute(p: &Store, s: &mut State, cmd: &str, input: Value) -> Result<Value> {
             Ok(json!({"frame":enc(&change)?,"welcome":welcome,"epoch":g.epoch().as_u64()}))
         }
         "seal" => {
-            let text = field(&input, "text")?;
-            ensure!(
-                !text.is_empty() && text.len() <= 8192,
-                "expected 1-8192 bytes"
-            );
-            Ok(json!({"frame":enc(&g.create_message(p,&signer,text.as_bytes())?)?}))
+            let (id, bytes) = transmission::seal(input, &ids, &B64.encode(&s.identity))?;
+            Ok(json!({"id":id,"frame":enc(&g.create_message(p,&signer,&bytes)?)?}))
         }
         "open" => {
             let raw = frame(&input, "frame")?;
@@ -202,8 +207,11 @@ fn execute(p: &Store, s: &mut State, cmd: &str, input: Value) -> Result<Value> {
                 .context("unknown sender")?
                 .signature_key;
             match verified.into_content() {
-                ProcessedMessageContent::ApplicationMessage(body) => Ok(
-                    json!({"sender":B64.encode(sender),"text":String::from_utf8(body.into_bytes())?}),
+                ProcessedMessageContent::ApplicationMessage(body) => transmission::open(
+                    &body.into_bytes(),
+                    &ids,
+                    &B64.encode(sender),
+                    &B64.encode(&s.identity),
                 ),
                 ProcessedMessageContent::StagedCommitMessage(change) => {
                     ensure!(
@@ -225,9 +233,20 @@ fn execute(p: &Store, s: &mut State, cmd: &str, input: Value) -> Result<Value> {
 }
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().collect();
+    if args.len() == 1 || matches!(args[1].as_str(), "--help" | "-h" | "help") {
+        println!("{}", include_str!("help.txt"));
+        return Ok(());
+    }
+    if args[1] == "--version" {
+        println!("stillchord {} · transmission v1", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if args.get(2).is_some_and(|v| v == "listen") {
+        return radio::run(&args);
+    }
     ensure!(
         args.len() == 3,
-        "stillchord PROFILE init|create|card|add|join|remove|status|seal|open"
+        "stillchord PROFILE init|create|invite|card|add|join|remove|status|seal|open"
     );
     let cmd = args[2].as_str();
     let profile = Profile::open(Path::new(&args[1]), cmd == "init")?;
@@ -244,7 +263,7 @@ fn main() -> Result<()> {
     } else {
         let mut s = profile.load(&p)?;
         let mut input = vec![];
-        if !matches!(cmd, "status" | "create") {
+        if !matches!(cmd, "status" | "create" | "invite") {
             io::stdin().take(100001).read_to_end(&mut input)?;
             ensure!(input.len() <= 100000, "input too large");
         }
@@ -256,7 +275,7 @@ fn main() -> Result<()> {
         let out = execute(&p, &mut s, cmd, data)?;
         (s, out)
     };
-    if cmd != "status" {
+    if !matches!(cmd, "status" | "invite") {
         profile.save(&p, &mut s)?;
     }
     println!("{out}");

@@ -25,3 +25,28 @@ jobs:
       - run: rustup default 1.98.1
       - run: npm ci --ignore-scripts --no-fund --no-audit
       - run: npm run verify
+  radio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.98.1 --profile minimal --target x86_64-unknown-linux-musl
+      - run: sudo apt-get update -qq && sudo apt-get install -y musl-tools
+      - run: cargo +1.98.1 build --release --locked --target x86_64-unknown-linux-musl
+      - name: Check the standalone Linux radio
+        run: |
+          mkdir dist
+          cp target/x86_64-unknown-linux-musl/release/stillchord dist/stillchord-linux-x86_64
+          export STILLCHORD_BIN="$PWD/dist/stillchord-linux-x86_64"
+          "$STILLCHORD_BIN" --version
+          python3 tests/profiles.py
+          cd dist
+          sha256sum stillchord-linux-x86_64 > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: stillchord-linux-x86_64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
