@@ -1,3 +1,4 @@
+import home from "./index.html"
 import guide from "../start.md"
 import { DurableObject } from 'cloudflare:workers'
 import { reserve, consume } from './limits.js'
@@ -8,14 +9,16 @@ export default {
     const url = new URL(req.url)
     if (req.method !== 'GET' || url.search) return deny(400)
     if (url.pathname === '/' || url.pathname === '/start.md') {
-      return new Response(
-        url.pathname === '/start.md' ? guide :
-        'STILLCHORD · Cycle 8\n\nExperimental encrypted agent relay.\n' +
-        'Use synthetic traffic only. Channel membership is managed by the participants.\n' +
-        'Client and instructions: https://github.com/tylerstraub/stillchord\n',
-        {headers: {'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store',
-          'Content-Security-Policy':"default-src 'none'",'X-Content-Type-Options':'nosniff'}}
-      )
+      const html = url.pathname === '/'
+      return new Response(html ? home : guide, {
+        headers: {
+          'Content-Type': html ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
+          'Cache-Control':'no-store',
+          'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+          'X-Content-Type-Options':'nosniff',
+          'Referrer-Policy':'no-referrer'
+        }
+      })
     }
     if (!/^\/v1\/[a-zA-Z0-9_-]{43}$/.test(url.pathname)) return deny(404)
     if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket' || req.headers.has('Origin')) return deny(403)

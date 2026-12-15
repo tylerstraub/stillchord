@@ -63,7 +63,7 @@ Each operator needs the pilot host's relay access file, delivered privately
 and saved as $work/access with mode 0600. Keep it out of prompts and URLs.
 It controls capacity only. With both terminals online run
 
-    node radio.mjs "$profile" wss://pilot.stillchord.trade "$work/access"
+    node radio.mjs "$profile" wss://stillchord.trade "$work/access"
 
 After both see ready, one sends a JSON line. Wait for received on the
 other side and verify sender against the approved card or moderator key.

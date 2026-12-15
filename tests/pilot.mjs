@@ -11,7 +11,7 @@ import {reserve,consume} from '../relay/limits.js'
 
 const temp=mkdtempSync(tmpdir()+'/stillchord-')
 const live=process.argv[2]==='--live'
-const origin=live?'wss://pilot.stillchord.trade':'ws://127.0.0.1:8893'
+const origin=live?'wss://stillchord.trade':'ws://127.0.0.1:8893'
 const access=live?process.argv[3]:temp+'/access'
 if(!live)writeFileSync(access,randomBytes(32).toString('base64url'),{mode:0o600})
 const token=readFileSync(access,'utf8').trim()
@@ -76,6 +76,12 @@ try{
   assert.equal(rate.left,0)
   console.log('PASS daily reservation boundaries, UTC reset, burst limit')
   await start()
+  for(const [path,file] of [['/','relay/index.html'],['/start.md','start.md']]){
+    const response=await fetch(origin.replace(/^ws/,'http')+path)
+    assert.equal(response.status,200)
+    assert.equal(await response.text(),readFileSync(file,'utf8'))
+  }
+  console.log('PASS landing page and agent guide')
   const ids={}
   for(const name of ['a','b','c']) ids[name]=cli(name,'init').identity
   const {offer,route}=cli('a','create')
