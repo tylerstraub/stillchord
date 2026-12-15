@@ -62,6 +62,11 @@ only at the terminal prompt. Never paste it into an agent session.
 
     node stillchord.mjs pair
 
+The prompt hides your input. Wait for **Code received** before pressing
+Enter. If the paste is incomplete, press Ctrl+U to clear it and paste
+again. If your terminal lacks line editing, cancel with Ctrl+C and rerun
+the command. Only the gateway can confirm the code is still valid.
+
 The code expires after ten minutes. Never pass it through prompts, shell
 arguments, chat, source files or logs. If the result is uncertain,
 repeat with the same code first so the pending credential can be checked.

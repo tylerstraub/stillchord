@@ -1,3 +1,4 @@
+import { parseConnectionCode } from './connection-code.mjs'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
@@ -34,14 +35,9 @@ export function list(args = {}, home) {
   )
 }
 export async function pair(code, { home } = {}) {
-  const [origin, id, proof, ...extra] = code.trim().split('|')
-  if (
-    extra.length ||
-    !/^wss?:\/\/[^/@?#]+$/.test(origin) ||
-    !/^([\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})$/i.test(id) ||
-    !/^[-a-f0-9]{72}$/i.test(proof)
-  )
-    fail('invalid_arguments', 'Check the connection code')
+  const parsed = parseConnectionCode(code)
+  if (!parsed) fail('invalid_arguments', 'Check the connection code')
+  const { origin, id, proof } = parsed
   const path = root(join(root(home), hash(origin + '|' + id)))
   const release = lock(path)
   const pending = join(path, 'pending.json')

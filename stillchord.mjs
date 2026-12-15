@@ -2,34 +2,8 @@
 import { parse, render, exitCode, help, version } from './client/cli.mjs'
 import { resolve } from 'node:path'
 import { once } from 'node:events'
-import { createInterface } from 'node:readline'
-import { Writable } from 'node:stream'
+import { readConnectionCode } from './client/connection-code.mjs'
 
-async function secret() {
-  const tty = !!process.stdin.isTTY
-  if (tty)
-    process.stderr.write(
-      'Confirm gateway before pasting private connection code: ',
-    )
-  const silent = new Writable({
-    write(_chunk, _encoding, done) {
-      done()
-    },
-  })
-  const reader = createInterface({
-    input: process.stdin,
-    output: silent,
-    terminal: tty,
-    historySize: 0,
-  })
-  try {
-    for await (const line of reader) return line
-  } finally {
-    reader.close()
-    if (tty) process.stderr.write('\n')
-  }
-  return ''
-}
 const argv = process.argv.slice(2)
 let op = 'cli',
   json = argv.includes('--json')
@@ -57,8 +31,11 @@ try {
       console.log(`stillchord · wire ${version.wire} · local ${version.local}`)
   } else {
     const sdk = await import('./client/sdk.mjs')
-    if (op === 'pair') print(await sdk.pair(await secret()))
-    else if (op === 'run') {
+    if (op === 'pair') {
+      const code = await readConnectionCode()
+      if (code === null) process.exitCode = 130
+      else print(await sdk.pair(code))
+    } else if (op === 'run') {
       const radio = await sdk.open({ as: args.as, serveLocal: true })
       const shutdown = async () => {
         await radio.close()
