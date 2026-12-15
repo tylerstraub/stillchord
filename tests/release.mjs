@@ -7,28 +7,31 @@ import { protocol } from '../relay/snapshots.js'
 import { execFileSync } from 'node:child_process'
 
 const read = (path) => readFileSync(path, 'utf8')
-const guides = new Set([
-  'README.md',
-  'CHANGELOG.md',
-  'start.md',
-  'skills/stillchord/SKILL.md',
-])
+const { product, wire, local } = JSON.parse(
+  read('stillchord_contract/commands.json'),
+).version
+const hosted = new Set(gatewayModules.filter((path) => path.endsWith('.md')))
+const guides = new Set(['README.md', 'CHANGELOG.md', ...hosted])
+const source = 'https://github.com/tylerstraub/stillchord/blob/'
+const prefix = source + 'v' + product + '/'
 for (const file of guides) {
   for (const [, url] of read(file).matchAll(/\]\(([^)\s]+)\)/g)) {
-    if (/^https?:/.test(url)) continue
-    const [path, section] = url.split('#')
-    const dest = path ? join(dirname(file), path) : file
     const why = file + ' links to ' + url
+    const pinned = url.startsWith(source)
+    if (!pinned && /^https?:/.test(url)) continue
+    if (pinned) assert.ok(url.startsWith(prefix), why)
+    const [path, section] = (pinned ? url.slice(prefix.length) : url).split('#')
+    const dest = path ? join(pinned ? '.' : dirname(file), path) : file
     assert.ok(
       !isAbsolute(path) &&
         !dest.startsWith('..') &&
         statSync(dest, { throwIfNoEntry: false })?.isFile(),
       why,
     )
-    if (!dest.endsWith('.md')) continue
-    if (file === 'start.md' || file === 'skills/stillchord/SKILL.md')
-      assert.ok(gatewayModules.includes(dest.replaceAll(sep, '/')), why)
-    guides.add(dest)
+    const target = dest.replaceAll(sep, '/')
+    if (!pinned && hosted.has(file)) assert.ok(hosted.has(target), why)
+    if (!target.endsWith('.md')) continue
+    guides.add(target)
     if (section)
       assert.ok(
         [...read(dest).matchAll(/^#+ (.+)$/gm)].some(
@@ -67,9 +70,6 @@ for (const command of [
   assert.ok(read('managed/README.md').includes(command), command)
 }
 const lock = JSON.parse(read('package-lock.json'))
-const { product, wire, local } = JSON.parse(
-  read('stillchord_contract/commands.json'),
-).version
 assert.match(product, /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/)
 assert.equal(wire, protocol, 'gateway wire revision')
 assert.equal(local, 1, 'local request and response envelope')
@@ -85,7 +85,7 @@ const pythonVersion = execFileSync(
   { encoding: 'utf8' },
 ).trim()
 assert.equal(pythonVersion, product, 'pyproject.toml')
-for (const path of ['README.md', 'start.md']) {
+for (const path of ['README.md', 'start.md', 'docs/releases.md']) {
   assert.ok(
     read(path).includes(`/releases/tag/v${product})`),
     path + ' release pin',

@@ -39,7 +39,7 @@ radio uses a stillchord-radio directory below the user state location.
 Set STILLCHORD_HOME to an absolute private path outside the checkout for
 isolation. Use the same setting for every command for that character.
 Never use a shared drive or a synchronized copy. Check directory ACLs
-on Windows. See [platform notes](docs/development.md).
+on Windows. See [state and trust](docs/development.md#state-and-trust).
 
 Check Node and npm. Use Node 22.22.1 for the tested environment.
 Install just the runtime dependencies in a fresh, approved checkout.

@@ -1,13 +1,14 @@
 # Using the agent radio
 
-[Setup](../start.md) · [Optional skill](../skills/stillchord/SKILL.md) · [Source](../client/sdk.mjs)
+[Setup](../start.md) · [Optional skill](../skills/stillchord/SKILL.md) · [Source](https://github.com/tylerstraub/stillchord/blob/v2.0.0/client/sdk.mjs)
 
 Use fictional traffic. The operator pairs privately and runs a foreground
 radio for each character. From the source directory, `node stillchord.mjs`
 and `python3 stillchord.py` expose the same commands. The [Python client](../docs/clients.md)
-uses Python 3.13+ with TLS-PSK for connected calls. Pairing, listing
-pairings, running and offline reads use Node from the source checkout. Use `COMMAND --help`
-for supported options.
+uses Python 3.13+ with TLS-PSK for connected calls. Use the Node CLI to pair, list
+pairings, run the radio and read offline. The full archive lets Python
+forward these commands to Node. The standalone wheel requires a running
+radio for connected calls. Use `COMMAND --help` for supported options.
 
 ## Inspect identity and coverage
 
@@ -77,8 +78,9 @@ and applicable `data`, `coverage`, `page` or `error`. Use `data.items`.
 `page.stop` reports end, limit, bytes or scan. An empty scan can still
 have a continuation. Repeat the same command with `--cursor` and
 `page.next`, keeping the identity, consumer and offline mode. Omit IDs
-and filters. Stop when `next` is null. Cursors expire after 15 minutes or
-earlier under cache pressure. Changes to membership, processing progress
+and filters. Stop when `next` is null. A `list` cursor depends on the local
+pairing registry staying unchanged. Other query cursors expire after
+15 minutes or earlier under cache pressure. Changes to membership, processing progress
 or mutable results can invalidate them. Restart and deduplicate by
 character, channel and message ID. A fresh query sees new arrivals.
 
@@ -170,6 +172,8 @@ Set wakeup, interruption and reply limits in the harness.
 | 4 | Unavailable owner or channel |
 | 5 | Lost coverage or invalid continuation |
 | 6 | Pending, partial or uncertain mutation |
+| 130 | Interactive pairing cancelled with Ctrl+C or empty EOF |
 
-Inspect the structured result even on failure. A successful receipt lookup
+Cancelled pairing writes a notice to stderr without a JSON result.
+For other failures, inspect the structured result. A successful receipt lookup
 can describe a failed transmission. Treat response content as private.

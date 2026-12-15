@@ -48,7 +48,7 @@ Record all three numbers with `--version --json` when diagnosing a setup.
 ## Prepare and publish
 
 1. Update the product version, package manifests, root lockfile entries,
-   pinned download links and filenames, and changelog. Review enrollment,
+   pinned download and source links, filenames and changelog. Review enrollment,
    retention and upgrade implications. Stage any new source files.
 2. In a clean Git checkout with Node 22.22.1, npm, Python 3.13+, pip and
    venv, build to an empty directory and exercise the artifacts.

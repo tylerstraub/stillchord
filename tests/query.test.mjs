@@ -122,7 +122,7 @@ test('command parsing and SDK validation agree', () => {
   assert.equal(exitCode({ ok: false, error: { code: 'partial' } }), 6)
 })
 
-test('Python adapter and Node parse identical direct commands', () => {
+test('Python and Node CLIs parse the same commands', () => {
   const python = process.platform === 'win32' ? 'python' : 'python3'
   for (const args of [
     ['inbox', '--help'],

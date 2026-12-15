@@ -32,8 +32,9 @@ decision must account for any existing operators and data.
 
 The radio and Node CLI run directly from JavaScript source. The native
 Python SDK and CLI connect to the foreground Node owner over TLS using
-the standard library. Both CLIs share a command schema. Python delegates
-owner operations to Node.
+the standard library. Both CLIs share a command schema. In the full archive,
+Python delegates owner operations to Node. Wheel users invoke the Node
+CLI directly for those operations.
 The [client guide](../clients.md) describes installation and use.
 
 | Boundary | Owns | Can be used independently by |

@@ -102,8 +102,7 @@ export default {
     ) {
       const html = url.pathname === '/'
       const art = url.pathname === '/orbit.svg'
-      // Keep a fork's onboarding prompt on its own domain. The WSS
-      // origin is still chosen explicitly by each operator.
+      // Match setup links and gateway examples to the console's origin.
       const domain = url.hostname
       const page = html ? home : art ? orbit : guides.get(url.pathname)
       const body =

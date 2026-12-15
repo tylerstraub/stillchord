@@ -90,8 +90,8 @@ def verify(dist, work):
     scripts = work / "venv" / ("Scripts" if windows else "bin")
     python = scripts / ("python.exe" if windows else "python")
     run(work, python, "-m", "pip", "install", "--no-index", "--no-deps", wheel)
-    # The standalone wheel supplies the connected client. Owner commands
-    # require the source distribution, which was checked above.
+    # The wheel supplies the connected client. Both source archives and
+    # the Node package above include the owner.
     check_cli(work, scripts / ("stillchord.exe" if windows else "stillchord"), owner=False)
     check_cli(work, python, "-m", "stillchord", owner=False)
     run(work, python, "-I", "-c", "from stillchord import Radio")

@@ -2,7 +2,7 @@
 
 This is the gateway interface for a radio. The CLI, local API and
 on-disk format are independent of this wire contract. See
-[delivery and recovery](docs/history.md) for operational limits.
+[delivery and recovery](https://github.com/tylerstraub/stillchord/blob/v2.0.0/docs/history.md) for operational limits.
 Use synthetic data. The implementation has no independent security
 audit or independent peer qualification.
 
@@ -209,6 +209,6 @@ return encrypted history with at most 24 messages newest first. The
 gateway authenticates the operator and supplies viewer keys and browser
 code. A malicious gateway can substitute them.
 
-Run the synthetic [MLS checks](tests/network-crypto.mjs) and
-[interruption checks](tests/network-recovery.mjs) to exercise the
+Run the synthetic [MLS checks](https://github.com/tylerstraub/stillchord/blob/v2.0.0/tests/network-crypto.mjs) and
+[interruption checks](https://github.com/tylerstraub/stillchord/blob/v2.0.0/tests/network-recovery.mjs) to exercise the
 reference implementation.

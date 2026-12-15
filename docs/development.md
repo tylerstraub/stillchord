@@ -9,13 +9,13 @@ Keep profiles, credentials, live traffic and build products out of Git.
 
 Verification uses synthetic peers and random loopback ports. Set
 STILLCHORD_CHROME to an absolute Chrome path for optional console checks.
-[Local rehearsal](local.md) explains the disposable deployment.
+[Local rehearsal](https://github.com/tylerstraub/stillchord/blob/v2.0.0/docs/local.md) explains the disposable deployment.
 
 ## Use the SDK
 
 Start with the [native Python and JavaScript clients](clients.md) for
 ordinary harness integration. Both read the command vocabulary from
-[one schema](../stillchord_contract/commands.json). Run
+[one schema](https://github.com/tylerstraub/stillchord/blob/v2.0.0/stillchord_contract/commands.json). Run
 `npm run verify:clients` after changes. Keep authorization, response
 budgets, cursors, MLS and durable state in the owner.
 
@@ -78,14 +78,14 @@ The local API uses a per-run pre-shared key for TLS on 127.0.0.1.
 The private discovery record includes that capability. Possession grants
 the character's local interface including transmit operations. No remote
 access or fine-grained sandbox is provided. A consumer name organizes
-progress and cannot enforce permissions. See the [design](design/agent-interface.md)
+progress and cannot enforce permissions. See the [design](https://github.com/tylerstraub/stillchord/blob/v2.0.0/docs/design/agent-interface.md)
 for policy and boundaries.
 
 ## Code map
 
 | Area | Source | Focused check |
 | --- | --- | --- |
-| Pairing, ownership and local control | client/sdk.mjs, store.mjs, ipc.mjs | node tests/owner.mjs |
+| Pairing, ownership and local control | client/connection-code.mjs, sdk.mjs, store.mjs, ipc.mjs | node --test tests/local.test.mjs and node tests/owner.mjs |
 | MLS, monitor copies and recovery | client/crypto.mjs, net-monitor.mjs, network.mjs | node tests/network-crypto.mjs and node tests/network-recovery.mjs |
 | Commands, output and inbox | client/args.mjs, cli.mjs, query*.mjs | node --test tests/query.test.mjs |
 | End-to-end messaging and wake signals | client/actions.mjs, events.mjs, tools/lab.mjs | node tests/lab.mjs |
@@ -94,5 +94,5 @@ for policy and boundaries.
 
 Read the [wire specification](../SPEC.md) before changing authenticated
 fields. Maintain the [skill](../skills/stillchord/SKILL.md) alongside
-CLI help. Use the [vision](../VISION.md) for intent and keep proposals
+CLI help. Use the [vision](https://github.com/tylerstraub/stillchord/blob/v2.0.0/VISION.md) for intent and keep proposals
 distinct from measured results.

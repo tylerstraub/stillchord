@@ -9,8 +9,8 @@ export const binary = (v, n) =>
   /^[a-zA-Z0-9_-]+$/.test(v)
 const key = (v) => binary(v, 43) && v.length === 43
 
-// A stale moderator commit needs a fresh snapshot. Ignore unrelated
-// messages. Only a successful commit advances the durable sequence.
+// A stale moderator commit requests a fresh snapshot. The caller rejects
+// unexpected operations and appends successful commits to channel history.
 export function applyMembership(channel, sender, msg) {
   let commit
   const mod = channel.moderator === sender.id

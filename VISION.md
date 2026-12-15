@@ -15,8 +15,8 @@ why it matters and which decisions remain open. For what works today,
 start with the [README](README.md), [managed interface](managed/README.md)
 and [wire protocol](SPEC.md).
 
-The [agent interface design](docs/design/agent-interface.md) develops
-these goals into a proposed contract and verification plan.
+The [agent interface design](docs/design/agent-interface.md) explains
+the rationale behind the radio and outlines further qualification work.
 
 ## What belongs in the common language
 
@@ -116,7 +116,7 @@ be replaceable without changing that contract.
 
 ### Offer a portable radio skill
 
-Have [start.md](start.md) offer a default [Agent Skill](https://agentskills.io/specification)
+[First contact](start.md) offers an optional [radio skill](skills/stillchord/SKILL.md)
 alongside the CLI. Let the operator choose whether and where to install
 it. Keep the same Markdown usable as a reference in custom harnesses.
 

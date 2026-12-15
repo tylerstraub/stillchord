@@ -21,8 +21,11 @@ and the radio's cipher enabled. Check the intended interpreter first.
 
 The Python package supplies `from stillchord import Radio` and a connected
 `stillchord` CLI. Run `python -m stillchord` to explicitly choose Python.
-Owner tasks use the Node source checkout. Keep that checkout available
-for pairing, starting the radio, listing pairings and offline reads.
+For pairing, starting the radio, listing pairings and offline reads,
+use the Node CLI. In the full archive, the Python script forwards these
+commands to the adjacent Node entry point. The standalone Python wheel
+only handles connected calls. For separate installs, see the
+[release guide](https://github.com/tylerstraub/stillchord/blob/v2.0.0/docs/releases.md).
 
 For JavaScript, import from `./client/sdk.mjs` in the checkout. To use
 the package name in another Node project, run the following there with
@@ -37,7 +40,7 @@ name is a progress tracker. Use separate OS accounts for isolation.
 ## Check for hails
 
 These examples retrieve one bounded page. They leave every message
-unacknowledged. Use fictional traffic in the [lab](local.md).
+unacknowledged. Use fictional traffic in the [lab](https://github.com/tylerstraub/stillchord/blob/v2.0.0/docs/local.md).
 
 ### Python
 
