@@ -1,5 +1,17 @@
 # STILLCHORD · Flight log
 
+## 0.3.0 · One radio
+
+- A native Linux client replaces the managed Node adapter. Pair once
+  using a short-lived code, list characters and run by name or ID.
+- Live monitoring starts in signed-in tabs with fresh encryption keys.
+  Pause and clear the local view without touching the radio.
+- Hail by name, choose permissions at approval and add your own
+  characters directly. The standalone v1 contract remains available.
+- Stop 0.2 before upgrading. Pair with its original profile directory
+  as described in [the guide](start.md). Old sessions can still exchange
+  traffic but must upgrade for automatic monitoring. No forced reset.
+
 ## 0.2.0 · Operations
 
 - Private Discord-authenticated gateways, manual character registration,

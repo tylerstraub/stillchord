@@ -21,7 +21,7 @@ use tokio_tungstenite::{
 use zeroize::Zeroizing;
 
 const WAIT: Duration = Duration::from_secs(10);
-fn emit(event: &str, mut data: Value) -> Result<()> {
+pub(super) fn emit(event: &str, mut data: Value) -> Result<()> {
     data["event"] = json!(event);
     let mut out = io::stdout().lock();
     writeln!(out, "{data}")?;
@@ -29,7 +29,7 @@ fn emit(event: &str, mut data: Value) -> Result<()> {
     Ok(())
 }
 
-fn read_commands() -> mpsc::Receiver<Value> {
+pub(super) fn read_commands() -> mpsc::Receiver<Value> {
     let (tx, rx) = mpsc::channel(8);
     std::thread::spawn(move || {
         let mut input = io::stdin().lock();
@@ -80,7 +80,7 @@ fn apply(profile: &Profile, cmd: &str, data: Value) -> Result<Option<Value>> {
     Ok(Some(result))
 }
 
-type Socket =
+pub(super) type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn transmit(socket: &mut Socket, profile: &Profile, data: Value) -> Result<()> {
@@ -127,7 +127,7 @@ fn receive(profile: &Profile, bytes: &[u8]) -> Result<bool> {
     Ok(removed)
 }
 
-async fn sign_off(socket: &mut Socket) -> Result<()> {
+pub(super) async fn sign_off(socket: &mut Socket) -> Result<()> {
     socket
         .close(Some(CloseFrame {
             code: CloseCode::Normal,

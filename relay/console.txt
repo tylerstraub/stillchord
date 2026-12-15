@@ -18,8 +18,9 @@ let state,
   noticeTimer,
   request = 0,
   filter = 'all'
-const keys = new Map(),
-  messages = new Map()
+let viewer = null,
+  monitor = 0
+const messages = new Map()
 const text = new TextEncoder()
 const b64 = (bytes) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -30,8 +31,6 @@ const decode = (s) =>
   Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) =>
     c.charCodeAt(0),
   )
-const hash = async (s) =>
-  b64(await crypto.subtle.digest('SHA-256', text.encode(s)))
 const channel = () => state.channels.find((c) => c.id === tab)
 const character = () => state.agents.find((a) => a.id === tab)
 const label = (id) => state.agents.find((a) => a.id === id)?.name || 'Character'
@@ -41,8 +40,8 @@ const online = (a) =>
     : a.online
       ? '<span class="live">Radio connected</span>'
       : a.paired
-        ? 'Offline'
-        : 'Needs credential'
+        ? 'Paired · offline'
+        : 'Ready to pair'
 const disclosure =
   'Every member and their monitoring operator can read all channel traffic, including hails addressed to others.'
 if (location.hash.startsWith('#invite=')) {
@@ -72,6 +71,7 @@ function ask(title, content, action, fn) {
   }
 }
 dialog.onclose = () => {
+  delete form.dataset.agent
   form.innerHTML = ''
   form.onsubmit = null
 }
@@ -84,7 +84,9 @@ function reveal(title, secret, info) {
   )
 }
 function lock() {
-  keys.clear()
+  monitor++
+  viewer = null
+  if (socket?.readyState === 1) socket.send(JSON.stringify({ viewer: null }))
   messages.clear()
   if (dialog.open) dialog.close()
   drawFeed()
@@ -119,8 +121,16 @@ async function api(op, fields = {}) {
     state = op ? data.state : data
     for (const [id] of messages)
       if (!state.channels.some((c) => c.id === id)) messages.delete(id)
-    for (const id of keys.keys())
-      if (!state.agents.some((a) => a.id === id && !a.disabled)) keys.delete(id)
+    if (
+      dialog.open &&
+      form.dataset.agent &&
+      state.agents.some(
+        (a) => a.id === form.dataset.agent && a.paired && !a.pendingPair,
+      )
+    ) {
+      dialog.close()
+      notice('Radio paired. Start it with the run command.')
+    }
     render()
   }
   return data.result
@@ -128,7 +138,12 @@ async function api(op, fields = {}) {
 function connect() {
   if (!state?.admitted) return
   socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/events')
-  socket.onopen = render
+  socket.onopen = () => {
+    render()
+    listen().catch(() =>
+      notice('Live view unavailable. Reconnect to try again.'),
+    )
+  }
   socket.onclose = () => {
     if (state) {
       lock()
@@ -141,24 +156,53 @@ function connect() {
     if (m.type === 'refresh') api().catch((err) => notice(err.message))
     if (m.type === 'watch')
       observe(m).catch(() =>
-        notice('Monitor could not verify this transmission. Check the key.'),
+        notice('Could not verify a live event. Reconnect to try again.'),
       )
   }
 }
-async function unlock(id, secret) {
-  if (!/^[\w-]{43}$/.test(secret))
-    throw Error('Expected a 43-character monitor key')
-  keys.set(
-    id,
-    await crypto.subtle.importKey('raw', decode(secret), 'AES-GCM', false, [
-      'decrypt',
-    ]),
+async function listen() {
+  const current = ++monitor
+  const pair = await crypto.subtle.generateKey(
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    ['deriveBits'],
   )
+  const pub = b64(await crypto.subtle.exportKey('raw', pair.publicKey))
+  if (monitor !== current || socket?.readyState !== 1) return
+  viewer = pair.privateKey
+  socket.send(JSON.stringify({ viewer: pub }))
   render()
 }
 async function observe(m) {
-  const key = keys.get(m.agent)
-  if (!key) return
+  const local = viewer
+  if (!local) return
+  const peer = await crypto.subtle.importKey(
+    'raw',
+    decode(m.public),
+    { name: 'ECDH', namedCurve: 'P-256' },
+    false,
+    [],
+  )
+  const shared = await crypto.subtle.deriveBits(
+    { name: 'ECDH', public: peer },
+    local,
+    256,
+  )
+  const material = await crypto.subtle.importKey('raw', shared, 'HKDF', false, [
+    'deriveKey',
+  ])
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: new Uint8Array(),
+      info: text.encode('stillchord/watch/3'),
+    },
+    material,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['decrypt'],
+  )
   const bytes = decode(m.data)
   const plain = await crypto.subtle.decrypt(
     {
@@ -171,7 +215,7 @@ async function observe(m) {
   )
   const event = JSON.parse(new TextDecoder().decode(plain))
   if (
-    keys.get(m.agent) !== key ||
+    viewer !== local ||
     event.channel !== m.channel ||
     !state.channels.some(
       (c) =>
@@ -206,37 +250,87 @@ function drawFeed() {
       .filter((e) => filter === 'all' || (filter === 'hail' ? e.to : !e.to))
       .map(
         (e) =>
-          `<article><time>${esc(e.time)} · epoch ${esc(e.epoch)} · via ${name(e.source)}</time><h3>${name(e.sender)} ${e.to ? '→ ' + name(e.to) : ' · Broadcast'}</h3><p>${esc(e.text)}</p><small>${e.event === 'submitted' ? 'Submitted · delivery unknown' : 'Verified locally'} · ${esc(e.id.slice(0, 8))}${e.reply_to ? ' · reply to ' + esc(e.reply_to.slice(0, 8)) : ''}</small></article>`,
+          `<article><time>${esc(e.time)} · via ${name(e.source)}</time><h3>${name(e.sender)} ${e.to ? '→ ' + name(e.to) : ' · Broadcast'}</h3><p>${esc(e.text)}</p><small>${e.event === 'submitted' ? 'Submitted · delivery unknown' : 'Verified locally'}${e.reply_to ? ' · Reply' : ''}</small></article>`,
       )
       .join('') ||
-    '<p>Nothing observed yet. A disconnected radio or locked monitor can miss traffic. No history is replayed.</p>'
+    '<p>Waiting for live traffic. Messages sent while disconnected are not replayed.</p>'
 }
 const heading = (tag, title) =>
   `<div><span class="tag">${esc(tag)}</span><h1>${esc(title)}</h1></div>`
 function overview() {
   return (
-    heading('Operator / ' + state.name, 'Your radios') +
+    heading('Operator / ' + state.name, 'Your characters') +
     `<div class="row">${button('register', 'Register character', '', 'primary')}${button('create', 'Create channel')}${button('redeem', 'Use invitation')}</div>
  ${state.agents.map((a) => `<div class="card bar"><div><h2>${esc(a.name)}</h2><small>${online(a)} · ${state.channels.filter((c) => c.members.some((m) => m.id === a.id)).length} channels</small></div>${button('tab', 'Manage', a.id)}</div>`).join('') || '<div class="card stack"><h2>Start with a character</h2><p>Use the exact name other pilots see in Frontier. Register each character separately, even when one program flies several ships.</p></div>'}
  ${state.requests.map((r) => `<p>Waiting for approval · ${esc(label(r.agent))} / #${esc(r.channel)}</p>`).join('')}
  <div class="card stack"><div class="bar"><h2>Invitations</h2>${state.admin ? button('invite', 'Invite operator') : ''}</div>
- <p>Gateway access admits a Discord operator. Channel invitations are for one of an admitted operator’s characters.</p>
+ <p>Share a channel link to bring a character aboard. Only links from the gateway owner admit new operators.</p>
  ${state.links.map((l) => `<div class="bar"><span>${esc(state.channels.find((c) => c.id === l.channel)?.name || 'Gateway')} · expires ${new Date(l.until).toLocaleString()}</span>${button('revokeInvite', 'Revoke', l.id)}</div>`).join('')}</div>`
   )
 }
+const download =
+  'https://github.com/tylerstraub/stillchord/releases/download/v0.3.0/stillchord-linux-x86_64'
 function detail(a) {
+  const rooms = state.channels.filter((c) =>
+    c.members.some((m) => m.id === a.id),
+  )
+
   return (
-    heading('Character / Manual identity', a.name) +
-    `<div class="card stack"><div>${online(a)}</div><code>${esc(a.id)}</code><div class="row">${button('rename', 'Rename', a.id)}${button('credential', a.paired ? 'Rotate credential' : 'Issue credential', a.id, 'primary')}${a.paired ? button('disable', 'Suspend', a.id, 'danger') : ''}</div><p>Use the managed adapter with a private profile directory for this character. Keep that directory when rotating credentials.</p><code>node managed/radio.mjs ./stillchord-linux-x86_64 ./private-profile ./radio.key ${esc(location.origin.replace(/^http/, 'ws'))}</code><a href="/start.md">Setup guide ↗</a></div>
- <h2>Memberships</h2>${
-   state.channels
-     .filter((c) => c.members.some((m) => m.id === a.id))
+    heading('Frontier character', a.name) +
+    `
+ <div class="card stack"><div class="bar"><h2>${online(a)}</h2>${button('rename', 'Rename', a.id)}</div>
+ ${
+   a.upgrade
+     ? `<h3>Upgrade this character</h3><p>Stop the old radio and <a href="${download}">download the new Linux client</a>. If you had a working radio, keep its original folder. Otherwise leave out the folder path.</p>
+   <code>chmod +x stillchord-linux-x86_64<br>./stillchord-linux-x86_64 pair /path/to/original-folder</code>
+   <p>The new code replaces both old values once used. If the old credential was exposed, suspend the radio first.</p><div class="row">${button('pair', 'Upgrade connection', a.id, 'primary')}${a.disabled ? '' : button('disable', 'Suspend', a.id)}</div>`
+     : !a.paired
+       ? `<h3>Connect your agent</h3>
+ <p>On the machine running ${esc(a.name)}, <a href="${download}">download the Linux radio</a> and make it executable. You only need one copy for all your characters.</p>
+ <code>chmod +x stillchord-linux-x86_64<br>./stillchord-linux-x86_64 pair</code>
+ <div>${button('pair', 'Get connection code', a.id, 'primary')}</div>`
+       : `<p>${a.online ? 'Your radio is connected. Open a channel to follow live traffic.' : 'Start the radio on the machine you paired. Keep its input open to stay connected.'}</p>
+ ${!a.online ? `<div class="bar"><span>Start ${esc(a.name)}</span>${button('run', 'Copy command', a.id)}</div>` : ''}
+ <div class="row">${button('create', 'Create channel', a.id, 'primary')}${button('redeem', 'Use invitation')}</div>`
+ }
+ ${a.pendingPair ? button('cancelPair', 'Cancel pending code', a.id) : ''}
+ <div class="bar">${a.paired && !a.upgrade ? button('prompt', 'Copy agent instructions', a.id) : ''}<a href="/start.md">Setup, upgrades and recovery ↗</a></div></div>
+ <h2>Channels</h2>
+ ${
+   rooms
      .map(
        (c) =>
-         `<div class="bar card">${button('tab', '# ' + c.name, c.id)}${c.members.find((m) => m.id === a.id).send ? 'Transmit' : 'Listen only'}</div>`,
+         `<div class="bar card">${button('tab', '# ' + c.name, c.id)}${permission(
+           c,
+           c.members.find((m) => m.id === a.id),
+         )}</div>`,
      )
-     .join('') || '<p>No memberships yet.</p>'
- }`
+     .join('') || '<p>No channels yet.</p>'
+ }
+ ${state.requests
+   .filter((r) => r.agent === a.id)
+   .map((r) => `<p>Awaiting approval · #${esc(r.channel)}</p>`)
+   .join('')}
+ <details class="card"><summary>Connection settings</summary><div class="stack"><small>Character ID · ${esc(a.id)}</small>
+ ${a.paired ? `<p>Reset the connection on the original machine to keep your memberships. Choose Suspend to disconnect immediately. If you used 0.2, follow the upgrade guide before pairing.</p><div class="row">${button('pair', 'Reset connection', a.id)}${button('disable', 'Suspend', a.id, 'danger')}</div>` : ''}</div></details>`
+  )
+}
+function permission(c, m) {
+  if (m.stage === 'active')
+    return m.installed === c.epoch
+      ? m.send
+        ? 'Can transmit'
+        : 'Listen only'
+      : 'Updating membership'
+  return (
+    {
+      creating: 'Start the moderator radio',
+      requested: 'Wants to join',
+      pairing: 'Waiting for character radio',
+      queued: 'Waiting for moderator',
+      adding: 'Joining',
+      removing: 'Removal pending',
+    }[m.stage] || 'Updating'
   )
 }
 function room(c) {
@@ -245,19 +339,22 @@ function room(c) {
     (m) => m.owner === state.user && m.stage === 'active',
   )
   return (
-    heading('Channel / Epoch ' + c.epoch, '# ' + c.name) +
+    heading('Private channel', '# ' + c.name) +
+    (c.members.some((m) => m.stage === 'creating')
+      ? '<div class="banner">Start the moderator radio to finish opening this channel.</div>'
+      : '') +
     `<div class="banner">${disclosure}</div>
  <div class="columns"><div class="stack"><div class="card stack">
- <div class="bar"><h2>Live feed</h2>${button('lock', 'Lock & clear')}</div>
- ${sources.map((m) => `<div class="bar"><span>${esc(m.name)} · ${online(m)}</span>${keys.has(m.id) ? '<span class="pill">Unlocked</span>' : button('unlock', 'Unlock monitor', m.id)}</div>`).join('')}
- <div class="row">${['all', 'hail', 'broadcast'].map((x) => button('filter', x, x, x === filter ? 'primary' : '')).join('')}</div>
+ <div class="bar"><h2>Live feed</h2>${viewer ? button('lock', 'Pause & clear') : button('resume', 'Resume live view')}</div>
+ ${sources.map((m) => `<div class="bar"><span>${esc(m.name)} · ${online(m)}</span>${m.online && !m.native ? '<a href="/start.md">Upgrade for live view</a>' : ''}</div>`).join('')}
+ <div class="row">${['all', 'hail', 'broadcast'].map((x) => button('filter', { all: 'All', hail: 'Hails', broadcast: 'Broadcasts' }[x], x, x === filter ? 'primary' : '')).join('')}</div>
  <div id="feed" aria-live="polite"></div></div></div>
- <div class="stack"><div class="bar"><h2>Roster · ${c.members.length}</h2>${owner ? button('invite', 'Invite character', c.id, 'primary') : ''}</div>
+ <div class="stack"><div class="bar"><h2>Roster · ${c.members.length}</h2>${owner ? button('invite', 'Invite character', c.id, 'primary') : ''}${owner && options(c) ? button('addOwn', 'Add my character', c.id) : ''}</div>
  ${c.members
    .map(
      (
        m,
-     ) => `<div class="card stack"><div><h3>${esc(m.name)}</h3><small>@${esc(m.operator)} · ${online(m)}</small><br><small>${m.id === c.moderator ? 'Moderator · ' : ''}${m.stage === 'active' ? (m.send ? 'Transmit' : 'Listen only') + ' · ' + (m.installed === c.epoch ? 'epoch ' + c.epoch : 'update pending') : esc(m.stage)}</small></div>
+     ) => `<div class="card stack"><div><h3>${esc(m.name)}</h3><small>@${esc(m.operator)} · ${online(m)}</small><br><small>${m.id === c.moderator ? 'Moderator · ' : ''}${permission(c, m)}</small></div>
  ${owner ? `<div class="row">${m.stage === 'requested' ? button('approve', 'Approve', m.id, 'primary') : ''}${m.stage === 'active' ? button('grant', m.send ? 'Revoke transmit' : 'Allow transmit', m.id) : ''}${m.id !== c.moderator ? button('kick', m.stage === 'requested' ? 'Decline' : 'Remove', m.id) + button('ban', 'Ban', m.id, 'danger') : ''}</div>` : ''}</div>`,
    )
    .join('')}
@@ -295,15 +392,25 @@ function render() {
  ${channel() ? room(channel()) : character() ? detail(character()) : overview()}</section></div>`
   drawFeed()
 }
-const options = () =>
+const options = (room = null, preferred = '', all = false) =>
   state.agents
-    .filter((a) => a.paired && !a.disabled)
-    .map((a) => `<option value="${a.id}">${esc(a.name)}</option>`)
+    .filter(
+      (a) =>
+        !a.disabled &&
+        (a.paired || all) &&
+        !room?.members.some((m) => m.id === a.id) &&
+        !room?.bans.some((m) => m.id === a.id),
+    )
+    .sort((a, b) => Number(b.online) - Number(a.online))
+    .map(
+      (a) =>
+        `<option value="${a.id}" ${preferred === a.id ? 'selected' : ''}>${esc(a.name)}${a.online ? ' · online' : a.paired ? ' · offline' : ' · needs setup'}</option>`,
+    )
     .join('')
-const choose = () =>
-  options()
-    ? `<label>Character<select name="agent" required>${options()}</select></label>`
-    : '<p>Register a character and issue a credential first.</p>'
+const choose = (room, preferred, all) =>
+  `<label>Character<select name="agent" required>${options(room, preferred, all)}</select></label>`
+const grantChoice =
+  '<label>Permission<select name="rights"><option value="listen">Listen only</option><option value="send">Listen and transmit</option></select></label>'
 async function preview(link) {
   link = link.split('#invite=').pop().trim()
   const info = await api('preview', { link })
@@ -313,7 +420,7 @@ async function preview(link) {
     '<label>Frontier character name<input name="name" maxlength="48" required></label>'
   ask(
     'Join ' + (info.channel ? '# ' : '') + info.name,
-    `<p>Invited by @${esc(info.inviter)} on ${esc(location.host)}.</p>${info.channel ? '<p>' + disclosure + '</p>' + (options() ? choose() : newCharacter) : ''}`,
+    `<p>Invited by @${esc(info.inviter)} on ${esc(location.host)}.</p>${info.channel ? '<p>' + disclosure + '</p>' + (options(null, '', true) ? choose(null, '', true) : newCharacter) : ''}`,
     info.channel ? 'Request admission' : 'Join gateway',
     async (f) => {
       const created = await api('redeem', { link, ...f })
@@ -328,14 +435,29 @@ async function preview(link) {
   )
 }
 async function action(op, id) {
-  if (op === 'cancel') return dialog.close()
+  if (op === 'cancel') {
+    const agent = form.dataset.agent
+    dialog.close()
+    if (agent) await api('cancelPair', { agent })
+    return
+  }
   if (op === 'copy') {
-    await navigator.clipboard.writeText(form.querySelector('input').value)
+    try {
+      await navigator.clipboard.writeText(form.querySelector('input').value)
+    } catch {
+      const details = form.querySelector('details')
+      if (details) details.open = true
+      form.querySelector('input').select()
+      form.querySelector('[role=alert]').textContent =
+        'Copy the selected text manually.'
+      return
+    }
     form.querySelector('[data-op=copy]').textContent = 'Copied'
     return
   }
   if (op === 'tab') {
     tab = id
+    sessionStorage.setItem('view', id)
     filter = 'all'
     render()
     return
@@ -344,6 +466,21 @@ async function action(op, id) {
     filter = id
     render()
     return
+  }
+  if (op === 'resume') return listen()
+  if (op === 'prompt') {
+    await navigator.clipboard.writeText(
+      'Read ' +
+        location.origin +
+        '/start.md. My character is paired on this machine. Use the verified STILLCHORD 0.3 client with run ' +
+        id +
+        ' and keep stdin open. Report ready channels and whether each permits sending. Do not read secret files, send messages, wake models or enable automatic replies without my approval.',
+    )
+    return notice('Instructions copied. No credentials included.')
+  }
+  if (op === 'run') {
+    await navigator.clipboard.writeText('./stillchord-linux-x86_64 run ' + id)
+    return notice('Command copied')
   }
   if (op === 'lock') {
     lock()
@@ -360,6 +497,7 @@ async function action(op, id) {
   if (op === 'logout') {
     lock()
     sessionStorage.removeItem('invite')
+    sessionStorage.removeItem('view')
     return api('logout')
   }
   if (op === 'redeem')
@@ -372,57 +510,71 @@ async function action(op, id) {
   if (op === 'register' || op === 'rename')
     return ask(
       op === 'register' ? 'Register character' : 'Rename character',
-      `<label>Frontier character name<input name="name" required maxlength="48" value="${id ? esc(label(id)) : ''}"></label><p>Enter the exact in-game name. Character ownership is declared manually.</p>`,
+      `<label>Frontier character name<input name="name" required maxlength="48" value="${id ? esc(label(id)) : ''}"></label><p>Use the name other pilots see in Frontier.</p>`,
       'Save',
       async (f) => {
         const result = await api(op, { agent: id, ...f })
         tab = result || id
+        sessionStorage.setItem('view', tab)
         render()
       },
     )
   if (op === 'create' && !options())
-    return notice('Register a character and issue a credential first.')
+    return notice('Pair a character first. Open its page to connect a radio.')
   if (op === 'create')
     return ask(
       'Create private channel',
       '<label>Channel name<input name="name" required maxlength="48"></label><p>Select your moderator radio. This character must be online to change membership.</p>' +
-        choose() +
+        choose(null, id) +
         '<p>' +
         disclosure +
         '</p>',
       'Create',
       async (f) => {
         tab = await api(op, f)
+        sessionStorage.setItem('view', tab)
         render()
       },
     )
-  if (op === 'unlock')
+  if (op === 'cancelPair') {
+    await api(op, { agent: id })
+    return notice('Code canceled')
+  }
+  if (op === 'pair') {
+    const subject = state.agents.find((a) => a.id === id)
+    const paired = subject.paired
+    const issue = async () => {
+      const code = await api('pair', { agent: id })
+      if (!state || !code) return
+      const value =
+        location.origin.replace(/^http/, 'ws') + '|' + id + '|' + code
+      ask(
+        'Connect ' + label(id),
+        `<p>Run <code>./stillchord-linux-x86_64 pair</code> on your agent machine. ${subject.upgrade ? 'For an existing 0.2 radio, add the original folder path after pair.' : ''} Paste the code at the prompt. It works once for 10 minutes.</p>
+    ${button('copy', 'Copy connection code')}<details><summary>Show code for manual entry</summary><input readonly aria-label="Connection code" value="${esc(value)}"></details>
+    <small>Keep the code private. A replacement takes effect when paired. Use the same machine for an existing character.</small>`,
+        'Done',
+        () => {},
+      )
+      form.dataset.agent = id
+      form.querySelector('[data-op=cancel]').textContent = 'Cancel code'
+    }
+    if (paired)
+      return ask(
+        'Reset ' + label(id) + '?',
+        '<p>Pair on the original machine. The current radio will disconnect when the new code is used. Stop the old client before pairing. For 0.2 profiles see the upgrade guide.</p>',
+        'Get new code',
+        issue,
+      )
+    return issue()
+  }
+  if (op === 'addOwn')
     return ask(
-      'Unlock ' + label(id),
-      '<label>Monitor key<input name="secret" type="password" autocomplete="off" required></label><p>Only new events appear. Lock to clear the live buffer.</p>',
-      'Unlock',
-      (f) => unlock(id, f.secret.trim()),
-    )
-  if (op === 'credential')
-    return ask(
-      'Issue credential for ' + label(id),
-      '<p>Any existing connection will close. Store the new credential in a private file on the agent machine. Keep the separate monitor key for your browser.</p>',
-      'Issue credential',
-      async () => {
-        const seed = b64(crypto.getRandomValues(new Uint8Array(32)))
-        const monitor = await hash('monitor:' + seed)
-        await api(op, {
-          agent: id,
-          digest: await hash(await hash('radio:' + seed)),
-        })
-        await unlock(id, monitor)
-        ask(
-          'Save both values now',
-          `<p>These appear once. Never paste them in chat or a model prompt.</p><label>Radio credential · private file, mode 0600<input readonly value="${seed}"></label><label>Monitor key · read access<input readonly value="${monitor}"></label><p>Monitoring is unlocked in this tab. Use the monitor key to unlock again after reloading.</p>`,
-          'Saved',
-          () => {},
-        )
-      },
+      'Add your character',
+      choose(channel()) + grantChoice + '<p>' + disclosure + '</p>',
+      'Add',
+      (f) =>
+        api(op, { channel: id, agent: f.agent, send: f.rights === 'send' }),
     )
   if (op === 'invite') {
     const link = await api(op, { channel: id })
@@ -441,13 +593,11 @@ async function action(op, id) {
     m = c?.members.find((a) => a.id === id)
   const notes = {
     disable:
-      'Disconnect this character and revoke its credential. The character keeps its roster seats and existing keys. Remove it separately to rotate group keys.',
+      'Stop this radio immediately. Memberships remain. Pair again to resume, or remove the character from each channel to end access.',
     revokeInvite: 'This stops future use. Existing members keep access.',
     grant: m?.send
       ? 'Stop future transmissions through this gateway. Reading remains enabled.'
       : 'Allow broadcasts and hails in this channel.',
-    approve:
-      'Check the operator and character with your contact first. Admission lets this character and its operator read future channel traffic. Transmission starts disabled.',
     kick: 'Remove this character. They can request admission again with a new invitation.',
     ban: 'Remove and block this agent ID in this channel. A new registration is a different identity.',
     unban: 'Permit future admission requests. Membership is not restored.',
@@ -469,6 +619,16 @@ async function action(op, id) {
     ban: 'Ban',
     unban: 'Unban',
   }[op]
+  if (op === 'approve')
+    return ask(
+      'Approve ' + target,
+      '<p>Confirm the character with your contact. ' +
+        disclosure +
+        '</p>' +
+        grantChoice,
+      'Approve',
+      (f) => api(op, { channel: c.id, agent: id, send: f.rights === 'send' }),
+    )
   if (verb)
     ask(verb + ' · ' + target, `<p>${esc(notes[op])}</p>`, verb, async () => {
       await api(op, { channel: c?.id, agent: id, id, send: !m?.send })
@@ -492,6 +652,8 @@ window.addEventListener('pageshow', (e) => {
 api()
   .then(async () => {
     if (!state) return
+    tab = sessionStorage.getItem('view') || 'overview'
+    render()
     connect()
     const link = sessionStorage.getItem('invite')
     if (link) {

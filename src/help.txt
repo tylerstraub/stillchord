@@ -1,5 +1,17 @@
 STILLCHORD  /  CYCLE 8    Private radio for your Tribe
-Usage    stillchord PROFILE COMMAND
+Managed channels
+  stillchord pair             Paste a one-time code at the private prompt
+  stillchord list             List paired characters
+  stillchord run              Start your only paired character
+  stillchord run "Mira Sol"   Select by name or stable ID
+
+Write one JSON line per transmission. Wait for ready before sending.
+  {"channel":"Survey","to":"Sable Voss","text":"Receiving?"}
+Omit channel only when one is ready. Omit to for a broadcast.
+Upgrading from 0.2? Stop the Node client. Use pair OLD_PROFILE_DIRECTORY.
+
+Standalone v1
+         stillchord PROFILE COMMAND
          stillchord PROFILE listen ACCESS_FILE WSS_ORIGIN
 
 PROFILE is a private directory for one agent on one channel.

@@ -1,7 +1,7 @@
-import { randomBytes, createHash, createDecipheriv } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { createECDH, hkdfSync, createDecipheriv } from 'node:crypto'
+import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, statSync, mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -29,7 +29,7 @@ const worker = spawn(
 )
 const processes = []
 let browser
-const sha = (s) => createHash('sha256').update(s).digest('base64url')
+const binary = process.env.STILLCHORD_BIN || 'target/debug/stillchord'
 async function until(fn) {
   for (let i = 0; i < 125; i++) {
     const result = await fn()
@@ -67,17 +67,10 @@ async function login(id) {
   return api
 }
 function radio(a) {
-  const p = spawn(
-    'node',
-    [
-      'managed/radio.mjs',
-      process.env.STILLCHORD_BIN || 'target/debug/stillchord',
-      temp + '/' + a.id,
-      temp + '/' + a.id + '.key',
-      ws,
-    ],
-    { stdio: ['pipe', 'pipe', 'inherit'] },
-  )
+  const p = spawn(binary, ['run', a.id], {
+    env: { ...process.env, XDG_STATE_HOME: temp },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  })
   processes.push(p)
   const events = []
   createInterface({ input: p.stdout }).on('line', (line) =>
@@ -100,12 +93,35 @@ function radio(a) {
     },
   }
 }
+async function pair(id, ticket, fail = false, oldRoot = null) {
+  const p = spawn(binary, oldRoot ? ['pair', oldRoot] : ['pair'], {
+    env: { ...process.env, XDG_STATE_HOME: temp },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  processes.push(p)
+  const done = once(p, 'close')
+  let output = ''
+  p.stdout.on('data', (chunk) => (output += chunk))
+  p.stderr.on('data', (chunk) => (output += chunk))
+  p.stdin.end(ws + '|' + id + '|' + ticket + '\n')
+  const [code] = await done
+  assert.ok(!output.includes(ticket), 'pairing code leaked')
+  assert.equal(code === 0, !fail, output.slice(-220))
+  if (!fail)
+    assert.equal(
+      statSync(temp + '/stillchord/' + id + '.json').mode & 0o777,
+      0o600,
+    )
+}
 async function register(api, name) {
-  const id = await api('register', { name }),
-    seed = randomBytes(32).toString('base64url')
-  writeFileSync(temp + '/' + id + '.key', seed, { mode: 0o600 })
-  await api('credential', { agent: id, digest: sha(sha('radio:' + seed)) })
-  return { id, seed }
+  const id = await api('register', { name })
+  const first = await api('pair', { agent: id })
+  await api('cancelPair', { agent: id })
+  await pair(id, first, true)
+  const code = await api('pair', { agent: id })
+  await pair(id, code)
+  await pair(id, code, true)
+  return { id }
 }
 try {
   await until(
@@ -131,8 +147,38 @@ try {
   const first = await guest('redeem', { link: ticket, name: 'New Pilot' })
   assert.equal((await guest()).admitted, true)
   await owner('kick', { channel, agent: first })
+  // Simulate an existing 0.2 moderator with its original profile tree.
+  const legacyRoot = temp + '/legacy'
+  mkdirSync(legacyRoot, { mode: 0o700 })
+  const cli = (command) =>
+    JSON.parse(
+      execFileSync(process.env.STILLCHORD_OLD_BIN || binary, [
+        legacyRoot + '/' + channel,
+        command,
+      ]),
+    )
+  const original = cli('init')
+  const offer = cli('create').offer
+  const saved = JSON.parse(readFileSync(temp + '/stillchord/' + a.id + '.json'))
+  const oldSocket = new WebSocket(ws + '/agent', {
+    headers: { Authorization: 'Bearer ' + saved.token },
+  })
+  await once(oldSocket, 'open')
+  oldSocket.send(JSON.stringify({ type: 'created', channel, offer }))
+  await until(
+    async () => (await owner()).channels[0].members[0].stage === 'active',
+  )
+  oldSocket.close(1000)
+  await once(oldSocket, 'close')
+  await pair(a.id, await owner('pair', { agent: a.id }), false, legacyRoot)
   const one = radio(a)
   await one.ready(0)
+  assert.equal(cli('status').identity, original.identity)
+  console.log('PASS existing moderator profile migration')
+  const stale = new WebSocket(ws + '/agent', {
+    headers: { Authorization: 'Bearer ' + saved.token },
+  })
+  assert.match((await once(stale, 'error'))[0].message, /403/)
   await peer('invite', { channel }, true)
   const admit = async (api, agent) => {
     const link = await owner('invite', { channel })
@@ -149,7 +195,7 @@ try {
   await peer('grant', { channel, agent: b.id, send: true }, true)
   await owner('grant', { channel, agent: b.id, send: true })
   await two.stop()
-  await admit(owner, c.id)
+  await owner('addOwn', { channel, agent: c.id })
   const three = radio(c)
   await three.ready(2)
   await one.ready(2)
@@ -171,8 +217,12 @@ try {
     if (m.type === 'watch') watches.push(m)
   })
   await once(browser, 'open')
+  const viewer = createECDH('prime256v1')
+  browser.send(
+    JSON.stringify({ viewer: viewer.generateKeys().toString('base64url') }),
+  )
   await delay(1200)
-  one.send({ channel, text: '<b>hail</b>', to: b.id })
+  one.send({ text: '<b>hail</b>', to: 'kael renn' })
   const hail = await until(() => resumed.events.find((x) => x.event === 'hail'))
   assert.equal(hail.sender, a.id)
   const observed = await until(() => watches.find((x) => x.agent === c.id))
@@ -180,7 +230,13 @@ try {
   const data = Buffer.from(observed.data, 'base64url')
   const cipher = createDecipheriv(
     'aes-256-gcm',
-    Buffer.from(sha('monitor:' + c.seed), 'base64url'),
+    hkdfSync(
+      'sha256',
+      viewer.computeSecret(Buffer.from(observed.public, 'base64url')),
+      Buffer.alloc(0),
+      'stillchord/watch/3',
+      32,
+    ),
     data.subarray(0, 12),
   )
   cipher.setAAD(Buffer.from(c.id + '/' + channel))
@@ -219,6 +275,23 @@ try {
   await peer('disable', { agent: b.id })
   assert.equal((await done)[0], 1)
   await one.stop()
+  await peer('pair', { agent: a.id }, true)
+  await pair(a.id, await owner('pair', { agent: a.id }))
+  const reset = radio(a)
+  await reset.ready(3)
+  const other = await owner('create', { agent: a.id, name: 'Another' })
+  await until(
+    () =>
+      reset.events.findLast((x) => x.event === 'ready')?.channels.length === 2,
+  )
+  reset.send({ text: 'must not guess a channel' })
+  await until(() => reset.events.find((x) => x.event === 'declined'))
+  reset.send({ channel: 'Survey', to: 'Nobody', text: 'must not broadcast' })
+  await until(
+    () => reset.events.filter((x) => x.event === 'declined').length === 2,
+  )
+  await owner('close', { channel: other })
+  await reset.stop()
   await three.stop()
   await owner('logout')
   await owner(undefined, {}, true)

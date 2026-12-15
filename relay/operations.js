@@ -188,11 +188,27 @@ export class Operations extends DurableObject {
       requireThat(
         !req.headers.has('Origin') && /^Bearer [a-zA-Z0-9_-]{43}$/.test(auth),
       )
-      const digest = await hash(auth.slice(7)),
-        d = this.read()
+      const pair = req.headers.get('X-Radio-Pair')
+      const native = req.headers.get('X-Radio-Version') === '3'
+      const digest = await hash(auth.slice(7))
+      const claim = pair && (await hash(pair))
+      const d = this.read()
+      if (pair) {
+        const entry = find(d.agents, pair.split(':')[0])
+        requireThat(
+          native &&
+            entry?.pair?.until > now() &&
+            entry.pair.hash === claim &&
+            !list(d.agents).some((x) => x.digest === digest),
+        )
+        entry.digest = digest
+        entry.pairedVersion = 3
+        entry.disabled = false
+        delete entry.pair
+      }
       const a = list(d.agents).find((x) => x.digest === digest && !x.disabled)
       requireThat(a)
-      return this.connect(req, d, { agent: a.id, digest })
+      return this.connect(req, d, { agent: a.id, digest, native })
     }
     const token = cookie(req, '__Host-session')
     if (!token) return reply({ error: 'Sign in to continue' }, 401)
@@ -206,6 +222,10 @@ export class Operations extends DurableObject {
       requireThat(Number(req.headers.get('Content-Length') || Infinity) < 8192)
       body = await req.json()
       if (body.link) body.link = await hash(body.link)
+      if (body.op === 'pair') {
+        body.secret = random() + random()
+        body.hash = await hash(body.agent + ':' + body.secret)
+      }
       if (body.op === 'invite') {
         body.secret = random() + random()
         body.hash = await hash(body.secret)
@@ -267,6 +287,7 @@ export class Operations extends DurableObject {
             return {
               ...publicAgent(a),
               paired: !!a.digest,
+              native: this.native(a),
               operator: d.users[a.owner].name,
               stage: m.stage,
               send: m.send,
@@ -286,6 +307,9 @@ export class Operations extends DurableObject {
         ...publicAgent(a),
         online: this.online(a),
         paired: !!a.digest,
+        upgrade: (!!a.digest || a.disabled) && a.pairedVersion !== 3,
+        native: this.native(a),
+        pendingPair: a.pair?.until > now(),
       })),
       channels,
       links: list(d.links)
@@ -345,6 +369,26 @@ export class Operations extends DurableObject {
       return created
     }
     requireThat(d.users[u])
+    if (op === 'addOwn') {
+      requireThat(
+        c?.owner === u &&
+          a?.owner === u &&
+          !a.disabled &&
+          a.digest &&
+          c.offer &&
+          !m &&
+          !c.bans.includes(a.id) &&
+          c.members.length < 16,
+        'Choose another paired character and connect the moderator first.',
+      )
+      c.members.push({
+        id: a.id,
+        stage: 'pairing',
+        profile: random(),
+        send: b.send === true,
+      })
+      return
+    }
     if (op === 'invite') {
       requireThat(b.channel ? c?.owner === u : u === this.env.DISCORD_OWNER_ID)
       requireThat(list(d.links).length < 128)
@@ -381,24 +425,26 @@ export class Operations extends DurableObject {
       d.agents[id] = { id, owner: u, name, disabled: false }
       return id
     }
-    if (op === 'credential' || op === 'disable') {
+    if (op === 'pair' || op === 'cancelPair') {
       requireThat(a?.owner === u)
-      if (op === 'credential') {
-        requireThat(
-          key(b.digest) && !list(d.agents).some((x) => x.digest === b.digest),
-        )
-        a.digest = b.digest
-        a.disabled = false
-      } else {
-        delete a.digest
-        a.disabled = true
+      if (op === 'cancelPair') {
+        delete a.pair
+        return
       }
+      a.pair = { hash: b.hash, until: now() + 600000 }
+      return b.secret
+    }
+    if (op === 'disable') {
+      requireThat(a?.owner === u)
+      delete a.pair
+      delete a.digest
+      a.disabled = true
       return
     }
     if (op === 'create') {
       requireThat(
         a?.owner === u && a.digest && !a.disabled,
-        'Choose a moderator with credentials',
+        'Pair the moderator radio first',
       )
       const name = cleanName(b.name)
       requireThat(
@@ -444,6 +490,7 @@ export class Operations extends DurableObject {
         m.stage === 'requested' && c.offer,
         'Wait for the moderator radio',
       )
+      m.send = b.send === true
       m.stage = 'pairing'
       m.profile = random()
       return
@@ -457,6 +504,16 @@ export class Operations extends DurableObject {
       m.stage = 'removing'
       m.send = false
     } else c.members = c.members.filter((x) => x !== m)
+  }
+  native(a) {
+    return this.ctx
+      .getWebSockets(a.id)
+      .some(
+        (ws) =>
+          ws.readyState === 1 &&
+          ws.deserializeAttachment().native &&
+          ws.deserializeAttachment().digest === a.digest,
+      )
   }
   online(a) {
     return this.ctx
@@ -495,6 +552,16 @@ export class Operations extends DurableObject {
     return {
       type: 'state',
       agent: id,
+      name: d.agents[id].name,
+      viewers: this.ctx
+        .getWebSockets('browser')
+        .filter((ws) => ws.readyState === 1)
+        .map((ws) => ws.deserializeAttachment())
+        .filter(
+          (t) =>
+            t.viewer && validSession(d, t) && t.user === d.agents[id].owner,
+        )
+        .map((t) => t.viewer),
       channels: list(d.channels)
         .filter((c) => member(c, id) && member(c, id).stage !== 'requested')
         .map((c) => {
@@ -549,11 +616,41 @@ export class Operations extends DurableObject {
   }
   webSocketClose(ws) {
     if (ws.readyState === 2) ws.close(1000)
-    if (ws.deserializeAttachment()?.agent) this.refresh(this.read())
+    if (ws.deserializeAttachment()?.agent || ws.deserializeAttachment()?.viewer)
+      this.refresh(this.read())
   }
   webSocketMessage(ws, raw) {
     try {
       const a = ws.deserializeAttachment()
+      if (a.user) {
+        const d = this.read()
+        requireThat(
+          validSession(d, a) &&
+            typeof raw === 'string' &&
+            raw.length < 200 &&
+            consume(a, now()),
+        )
+        const { viewer } = JSON.parse(raw)
+        requireThat(
+          viewer === null || (binary(viewer, 87) && viewer.length === 87),
+        )
+        if (viewer)
+          requireThat(
+            this.ctx.getWebSockets('browser').filter((w) => {
+              const v = w.deserializeAttachment()
+              return (
+                v.user === a.user &&
+                v.viewer &&
+                validSession(d, v) &&
+                w.readyState === 1
+              )
+            }).length < 4 || a.viewer,
+          )
+        a.viewer = viewer
+        ws.serializeAttachment(a)
+        this.refresh(d)
+        return
+      }
       requireThat(
         a.agent &&
           typeof raw === 'string' &&
@@ -590,12 +687,19 @@ export class Operations extends DurableObject {
           requireThat(binary(msg.data, 48000))
           for (const tab of this.ctx.getWebSockets('browser')) {
             const t = tab.deserializeAttachment()
-            if (validSession(d, t) && t.user === d.agents[id].owner)
+            if (
+              validSession(d, t) &&
+              t.user === d.agents[id].owner &&
+              t.viewer &&
+              t.viewer === msg.viewer &&
+              binary(msg.public, 87)
+            )
               this.send(tab, {
                 type: 'watch',
                 channel: c.id,
                 agent: id,
                 data: msg.data,
+                public: msg.public,
               })
           }
         } else {

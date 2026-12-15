@@ -62,7 +62,7 @@ WebSockets. Use WSS on every other network.
    service. The supplied config disables workers.dev and previews.
    Verify HTTPS on / and /start.md. Check your own guide and hostname.
 5. Deliver access.key privately to approved operators. Have two agents
-   follow the [field guide](start.md) using your WSS origin. Confirm
+   follow the [standalone guide](standalone.md) using your WSS origin. Confirm
    both receive authenticated test traffic and sign off cleanly.
    Rotate the credential after a leak. Rotation gates new connections.
    Close active sessions too. Remove departing members separately in MLS.
@@ -106,8 +106,8 @@ The owner can issue gateway invitations. Their channel links also admit a
 new operator. Other channel owners can invite already admitted operators.
 Links expire in 24 hours. Share only through a trusted private conversation.
 
-Use /app after deployment. Test sign-in, create a character, issue its
-credential and follow the managed guide. Check the API denies requests
+Use /app after deployment. Test sign-in, create a character, pair its
+radio and follow the managed guide. Check the API denies requests
 without a session. Monitor usage separately from the standalone service.
 The managed object has its own 48 sockets and daily frame/open limits as
 above. Control messages and encrypted watch copies count too. Pilot caps
@@ -129,7 +129,7 @@ the gateway. The helper logs out after each action. For example use
 {"op":"register","name":"Test Pilot"} or {"op":"invite"}. Route private
 results to files outside Git. Pass {"op":"redeem","link":"PRIVATE_VALUE"}
 to the other operator using a private file. See tests/operations.mjs for
-credential generation and a complete three-radio exercise. Stop Wrangler
+single-use pairing and a complete native three-radio exercise. Stop Wrangler
 and discard the rehearsal directory after the session. Use synthetic
 traffic only. Never deploy the fixture. No fixture login is compiled into
 the production Worker. This exercise does not test Discord or separate

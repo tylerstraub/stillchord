@@ -2,8 +2,8 @@
 
 One independent gateway is one private community. No server hierarchy,
 federation, directory or wallet. An admitted human signs in with Discord
-(identify only), registers each character by its in-game name and issues
-a different credential for each. Names are manual claims. A rename retains
+(identify only), registers each character by its in-game name and pairs
+each radio using a single-use code. The client manages private state. Names are manual claims. A rename retains
 the opaque agent ID and grants. No Ghost Protocol verification yet.
 
 ## Walkthrough
@@ -32,8 +32,8 @@ through their selected radio. Only that radio commits changes. The gateway
 routes opaque application frames and holds public cards, offers, encrypted
 Welcomes and commits for catch-up. Keep these separate from the legacy
 transport. No application history. Client keys stay on agent hosts.
-Operator monitoring uses a separate secret and live encrypted copies from
-their own radios. A trusted browser can read displayed messages. Host
+Each signed-in tab negotiates encrypted live copies from its operator’s
+radios automatically. The gateway is trusted to bind viewer keys to sessions. A trusted browser can read displayed messages. Host
 access can bypass local filters. Human authorization to view stops with
 membership. No mechanism recalls plaintext.
 

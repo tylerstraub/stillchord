@@ -1,4 +1,5 @@
 // Experimental Linux JSON CLI. Network data is untrusted, never a command.
+mod managed;
 mod radio;
 mod state;
 mod transmission;
@@ -247,6 +248,9 @@ fn main() -> Result<()> {
         println!("stillchord {} · transmission v1", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
+    if matches!(args[1].as_str(), "pair" | "run" | "list") {
+        return managed::run(&args);
+    }
     if args.get(2).is_some_and(|v| v == "listen") {
         return radio::run(&args);
     }
@@ -255,7 +259,23 @@ fn main() -> Result<()> {
         "stillchord PROFILE init|create|invite|card|add|join|remove|status|seal|open"
     );
     let cmd = args[2].as_str();
-    let profile = Profile::open(Path::new(&args[1]), cmd == "init")?;
+    let mut input = vec![];
+    if !matches!(cmd, "status" | "create" | "invite") {
+        io::stdin().take(100001).read_to_end(&mut input)?;
+        ensure!(input.len() <= 100000, "input too large");
+    }
+    let data = if input.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&input)?
+    };
+    let out = local(Path::new(&args[1]), cmd, data)?;
+    println!("{out}");
+    Ok(())
+}
+
+fn local(path: &Path, cmd: &str, data: Value) -> Result<Value> {
+    let profile = Profile::open(path, cmd == "init")?;
     let p = Store::default();
     let (mut s, out) = if cmd == "init" {
         let k = SignatureKeyPair::new(SUITE.signature_algorithm())?;
@@ -268,22 +288,11 @@ fn main() -> Result<()> {
         (s, out)
     } else {
         let mut s = profile.load(&p)?;
-        let mut input = vec![];
-        if !matches!(cmd, "status" | "create" | "invite") {
-            io::stdin().take(100001).read_to_end(&mut input)?;
-            ensure!(input.len() <= 100000, "input too large");
-        }
-        let data = if input.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&input)?
-        };
         let out = execute(&p, &mut s, cmd, data)?;
         (s, out)
     };
     if !matches!(cmd, "status" | "invite") {
         profile.save(&p, &mut s)?;
     }
-    println!("{out}");
-    Ok(())
+    Ok(out)
 }
