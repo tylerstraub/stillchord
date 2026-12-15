@@ -53,7 +53,13 @@ async function agent(user){
   }
   const status=await expect('ready')
   return {status,expect,send:input=>p.stdin.write(JSON.stringify(input)+'\n'),
-    stop:async()=>{p.stdin.end();await once(p,'close')}}
+    stop:async()=>{
+      const exit=once(p,'close')
+      p.stdin.end()
+      const closed=await expect('closed')
+      assert.equal(closed.code,1000,user+' abnormal WebSocket close')
+      assert.deepEqual(await exit,[0,null],user+' adapter exit')
+    }}
 }
 function connect(route,key=token,extra={}){
   const ws=new WebSocket(origin+'/v1/'+route,{headers:{Authorization:'Bearer '+key,...extra}})
@@ -123,6 +129,7 @@ try{
   const removal=await a.expect('update')
   assert.equal((await b.expect('membership')).members.length,2)
   const stale=await agent('c')
+  assert.deepEqual(stale.status,c.status,'identity or group state changed on restart')
   await pause(12000)
   b.send({text:payload})
   await b.expect('submitted')
@@ -134,6 +141,8 @@ try{
   const close=once(wrong,'close')
   wrong.send('unsupported')
   assert.equal((await close)[0],1008)
+  await Promise.all([a.stop(),b.stop()])
+  console.log('PASS clean WebSocket close, process exit and stable identity on restart')
   console.log('PASS isolated route, offline removal, idle recovery, stale peer rejection and catch-up')
 }finally{
   for(const s of sockets)s.terminate()

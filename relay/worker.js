@@ -61,6 +61,12 @@ export class Radio extends DurableObject {
     return new Response(null,{status:101,webSocket:client})
   }
 
+  // Register the hibernation close event so a peer ending stdin gets a
+  // normal handshake. Some runtimes have already sent the close reply.
+  webSocketClose(ws) {
+    if (ws.readyState === 2) ws.close(1000)
+  }
+
   async webSocketMessage(ws,frame) {
     if (!(frame instanceof ArrayBuffer) || !frame.byteLength || frame.byteLength>16384)
       return ws.close(1008,'Invalid frame')
