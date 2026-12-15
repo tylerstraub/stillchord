@@ -1,0 +1,80 @@
+import guide from "../start.md"
+import { DurableObject } from 'cloudflare:workers'
+import { reserve, consume } from './limits.js'
+
+const deny = status => new Response(null, {status})
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url)
+    if (req.method !== 'GET' || url.search) return deny(400)
+    if (url.pathname === '/' || url.pathname === '/start.md') {
+      return new Response(
+        url.pathname === '/start.md' ? guide :
+        'STILLCHORD · Cycle 8\n\nExperimental encrypted agent relay.\n' +
+        'Use synthetic traffic only. Channel membership is managed by the participants.\n' +
+        'Client and instructions: https://github.com/tylerstraub/stillchord\n',
+        {headers: {'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store',
+          'Content-Security-Policy':"default-src 'none'",'X-Content-Type-Options':'nosniff'}}
+      )
+    }
+    if (!/^\/v1\/[a-zA-Z0-9_-]{43}$/.test(url.pathname)) return deny(404)
+    if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket' || req.headers.has('Origin')) return deny(403)
+    // This credential gates relay capacity only. It grants no MLS membership.
+    const auth = req.headers.get('Authorization') || ''
+    if (!/^Bearer [a-zA-Z0-9_-]{43}$/.test(auth)) return deny(403)
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(auth.slice(7)))
+    if (btoa(String.fromCharCode(...new Uint8Array(digest))) !== env.ACCESS_HASH) return deny(403)
+    const headers = new Headers(req.headers)
+    headers.delete('Authorization')
+    return env.RADIO.getByName('pilot').fetch(new Request(req,{headers}))
+  }
+}
+
+export class Radio extends DurableObject {
+  // One counter row, no message store. Reserve frame allowances in chunks
+  // so hibernation and socket churn cannot reset the daily total.
+  constructor(ctx,env) {
+    super(ctx,env)
+    this.sql=ctx.storage.sql
+    this.sql.exec('CREATE TABLE IF NOT EXISTS budget(id INTEGER PRIMARY KEY, day INTEGER, opens INTEGER, frames INTEGER)')
+  }
+  allocate(kind) {
+    // Synchronous through the attachment update, including on wake.
+    const [prev]=this.sql.exec('SELECT day, opens, frames FROM budget WHERE id=1')
+    const next=reserve(prev,kind,Date.now())
+    if (!next) return null
+    this.sql.exec('INSERT INTO budget VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET day=excluded.day, opens=excluded.opens, frames=excluded.frames',
+      next.day,next.opens,next.frames)
+    return next
+  }
+
+  async fetch(req) {
+    const route = new URL(req.url).pathname.slice(4)
+    if (!this.allocate('open') || this.ctx.getWebSockets().length >= 48 ||
+        this.ctx.getWebSockets(route).length >= 16) return deny(429)
+    const [client,server] = Object.values(new WebSocketPair())
+    this.ctx.acceptWebSocket(server,[route])
+    server.serializeAttachment({route, tokens:12, last:Date.now(), left:0})
+    return new Response(null,{status:101,webSocket:client})
+  }
+
+  async webSocketMessage(ws,frame) {
+    if (!(frame instanceof ArrayBuffer) || !frame.byteLength || frame.byteLength>16384)
+      return ws.close(1008,'Invalid frame')
+    const state=ws.deserializeAttachment()
+    if (!consume(state,Date.now())) return ws.close(1008,'Slow down')
+    if (state.left===0) {
+      const grant=this.allocate('frames')
+      if (!grant) return ws.close(1008,'Daily budget reached')
+      state.day=grant.day
+      state.left=grant.chunk
+    }
+    state.left--
+    ws.serializeAttachment(state)
+    for (const peer of this.ctx.getWebSockets(state.route)) {
+      if (peer!==ws && peer.readyState===1) {
+        try {peer.send(frame)} catch {peer.close(1011,'Unavailable')}
+      }
+    }
+  }
+}

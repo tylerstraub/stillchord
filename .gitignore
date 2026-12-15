@@ -12,3 +12,9 @@ __pycache__/
 # Ephemeral Move publications
 Published.toml
 .venv/
+
+.wrangler/
+.dev.vars*
+*.sqlite*
+state.bin
+pending.bin
