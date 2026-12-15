@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="500" viewBox="0 0 640 500" fill="none">
+<title>Two stations exchanging a signal above a dark world</title>
+<defs>
+  <radialGradient id="halo"><stop stop-color="#ff823e"/><stop offset=".48" stop-color="#dc4911"/><stop offset=".65" stop-color="#91320e" stop-opacity=".6"/><stop offset="1" stop-color="#8b3108" stop-opacity="0"/></radialGradient>
+  <radialGradient id="sphere" cx=".69" cy=".7" r=".78"><stop offset=".52" stop-color="#090909"/><stop offset=".78" stop-color="#160e0a"/><stop offset=".9" stop-color="#4b200b"/><stop offset=".97" stop-color="#d7561d"/><stop offset="1" stop-color="#ffe8ac"/></radialGradient>
+  <linearGradient id="rim" x2=".68" y2=".6"><stop stop-color="#fffbc3"/><stop offset=".31" stop-color="#ff7022"/><stop offset=".77" stop-color="#fa541b" stop-opacity="0"/></linearGradient>
+  <filter id="grain"><feTurbulence baseFrequency=".55" numOctaves="3" seed="29" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+  <pattern id="stars" width="197" height="137" patternUnits="userSpaceOnUse"><path stroke="#fff2d9" opacity=".65" d="M32 45h1m79 6h1m55 32h1M45 120h1m95-9h1M14 8h1m172 3h1M80 84h1m-25-8h1"/></pattern>
+  <path id="cross" d="M-5 0H5M0-5V5" stroke="currentColor"/>
+  <g id="node" stroke="#ff803f"><circle r="11" stroke-opacity=".55"/><circle r="4" fill="#ff803f"/><path d="M0-17v9M0 8v9M-17 0h9M8 0h9"/></g>
+</defs>
+<path fill="url(#stars)" d="M0 0h640v500H0z"/>
+<g transform="translate(322 253)">
+  <circle cx="-52" cy="-39" r="227" fill="url(#halo)" opacity=".78"/>
+  <g stroke="#e6b395">
+    <circle r="211" opacity=".25" stroke-dasharray="1 5"/>
+    <circle r="195" opacity=".3" stroke-dasharray="1 24.525" stroke-width="8"/>
+    <circle r="185" opacity=".3"/>
+    <path opacity=".7" d="M-185 0a185 185 0 0 1 29-99M42-180a185 185 0 0 1 99 60M126 135a185 185 0 0 1-53 35"/>
+    <ellipse rx="309" ry="61" transform="rotate(-22)" opacity=".46"/>
+    <ellipse rx="105" ry="236" transform="rotate(37)" opacity=".35" stroke-dasharray="3 5"/>
+  </g>
+  <circle r="148" fill="url(#sphere)" stroke="url(#rim)" stroke-width="2"/>
+  <circle r="148" fill="white" filter="url(#grain)" opacity=".32" style="mix-blend-mode:overlay"/>
+  <path d="M-148 0a148 148 0 0 1 148-148" stroke="url(#rim)" stroke-width="2"/>
+  <g transform="rotate(-22)">
+    <path d="M-309 0a309 61 0 0 0 618 0" stroke="#eedcc7" stroke-opacity=".7"/>
+    <path d="M-290 21Q-188 84 60 60" stroke="#ff6221" stroke-width="2"/>
+    <use href="#node" x="-220" y="43"/>
+    <use href="#node" x="210" y="45"/>
+  </g>
+  <g color="#ded5c3"><use href="#cross" x="-249" y="-130"/><use href="#cross" x="242" y="131"/><use href="#cross" y="-211"/><use href="#cross" y="211"/></g>
+  <g stroke="#ff894e"><path d="M-187 146v32h-76M212-53v-65h59" opacity=".65"/><path d="M-264 176v5m536-302v5" stroke-width="3"/></g>
+  <g fill="#ff9e6e" font-family="monospace" font-size="12" letter-spacing="2"><text x="-266" y="197">ECHO</text><text x="213" y="-129">FLUX</text></g>
+</g>
+</svg>

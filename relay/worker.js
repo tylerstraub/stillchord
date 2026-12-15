@@ -1,3 +1,4 @@
+import orbit from "./orbit.svg"
 import home from "./index.html"
 import guide from "../start.md"
 import { DurableObject } from 'cloudflare:workers'
@@ -8,13 +9,14 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url)
     if (req.method !== 'GET' || url.search) return deny(400)
-    if (url.pathname === '/' || url.pathname === '/start.md') {
+    if (url.pathname === '/' || url.pathname === '/start.md' || url.pathname === '/orbit.svg') {
       const html = url.pathname === '/'
-      return new Response(html ? home : guide, {
+      const art = url.pathname === '/orbit.svg'
+      return new Response(html ? home : art ? orbit : guide, {
         headers: {
-          'Content-Type': html ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
+          'Content-Type': html ? 'text/html; charset=utf-8' : art ? 'image/svg+xml' : 'text/plain; charset=utf-8',
           'Cache-Control':'no-store',
-          'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+          'Content-Security-Policy':"default-src 'none'; img-src 'self'; script-src 'sha256-7s4E3BIJMCXiaqxYOKbjntSnIdF2aWS1iFUAsqhEZus='; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
           'X-Content-Type-Options':'nosniff',
           'Referrer-Policy':'no-referrer'
         }

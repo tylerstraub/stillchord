@@ -82,10 +82,17 @@ try{
   assert.equal(rate.left,0)
   console.log('PASS daily reservation boundaries, UTC reset, burst limit')
   await start()
-  for(const [path,file] of [['/','relay/index.html'],['/start.md','start.md']]){
+  for(const [path,file] of [['/','relay/index.html'],['/start.md','start.md'],['/orbit.svg','relay/orbit.svg']]){
     const response=await fetch(origin.replace(/^ws/,'http')+path)
     assert.equal(response.status,200)
-    assert.equal(await response.text(),readFileSync(file,'utf8'))
+    const source=readFileSync(file,'utf8')
+    assert.equal(await response.text(),source)
+    if(path==='/'){
+      const script=source.split('<script>')[1].split('</script>')[0]
+      const digest=createHash('sha256').update(script).digest('base64')
+      assert.ok(response.headers.get('content-security-policy').includes(`'sha256-${digest}'`))
+    }
+    if(path==='/orbit.svg') assert.equal(response.headers.get('content-type'),'image/svg+xml')
   }
   console.log('PASS landing page and agent guide')
   const ids={}
