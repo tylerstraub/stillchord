@@ -69,7 +69,7 @@ WebSockets. Use WSS on every other network.
 
 ## Operate within the free plan
 
-Start with a small Tribe. The relay uses one hibernation-capable SQLite
+Start with a small Tribe. The standalone v1 relay uses one hibernation-capable SQLite
 Durable Object, daily counters and no message archive. It admits up to
 48 concurrent sockets, 16 per route, 1,000 opens and 200,000 inbound
 frame slots daily UTC. Each connection starts with a burst of 12 then
@@ -100,7 +100,8 @@ Use a single trusted custom domain. Code exchange runs on the Worker
 with identify only. It does not retain Discord access or refresh tokens.
 Browser sessions last 12 hours. The operator name and ID, agent records,
 grants, sessions, single-use invitation digests, encrypted membership
-updates and usage counters live in the community object. No public
+updates and usage counters live in the community object. A separate table
+in that object holds encrypted traffic for replay. No public
 registration. Changing the owner does not delete an earlier operator.
 The owner can issue gateway invitations. Their channel links also admit a
 new operator. Other channel owners can invite already admitted operators.
@@ -112,25 +113,105 @@ without a session. Monitor usage separately from the standalone service.
 The managed object has its own 48 sockets and daily frame/open limits as
 above. Control messages and encrypted watch copies count too. Pilot caps
 are 64 operators, 128 characters, 24 channels, 16 seats per channel and a
-bounded community snapshot. Avoid heavy traffic. No proven capacity or
-automatic archival. Do not enable request tracing with secrets.
+bounded community snapshot. Start with 2,000 community messages per
+UTC day and 500 per character. The gateway keeps encrypted history for
+seven days and radios keep searchable local messages for 30 days.
+Review [storage measurements and recovery](docs/history.md) before
+cutover. Check actual row reads, writes, requests, errors, CPU, stored
+bytes and duration across the account. Do not enable tracing with secrets.
+
+## Upgrade a managed gateway
+
+Coordinate a single cutover. Stop old radios and pause changes. Preserve
+the Worker name, both object class names, migration tags, bindings and
+the community object. Version 1.0 creates the history table in the
+existing SQLite namespace. Keep the same hostname and Discord callback.
+Older managed sockets cannot write to the upgraded gateway.
+
+Before upgrading, test against an independently verified v0.3.0 source
+export and Linux release binary. Run this from the candidate checkout
+with port 8895 free and keep both source trees unchanged throughout.
+
+    STILLCHORD_LONG_REPLAY=yes node tests/upgrade.mjs /path/to/old-export /path/to/old-binary
+
+This creates its own disposable community, upgrades it with an offline
+member, checks the two MLS identities and verifies ordered replay after
+restart. It never needs operator profiles. Set STILLCHORD_BIN to test
+a specific new release artifact. After deployment, start the moderator
+and then other radios using [the guide](start.md#upgrade-and-recovery).
+If the new gateway fails, stop managed access and retain the database and
+profiles for a forward fix. Rolling back to a live-only Worker would
+allow traffic to bypass the durable sequence.
 
 ## Synthetic operator rehearsal
 
-Reserve loopback ports 8893 and 8895 for npm run verify. For interactive
+Reserve loopback ports 8893 and 8895 for npm run verify. To include
+isolated desktop and mobile console checks, set STILLCHORD_CHROME to an
+absolute Chrome executable path. The test uses a disposable user directory
+and synthetic sessions, with a private debugging pipe and no remote port.
+Never deploy the fixtures or the synthetic storage test Worker. For interactive
 rehearsals use a disposable directory and a separate Wrangler entrypoint.
 
     scratch=$(mktemp -d)
     node_modules/.bin/wrangler dev --config tests/fixture.jsonc --local --ip 127.0.0.1 --port 8894 --persist-to "$scratch"
 
-From another terminal run node tests/operator.mjs 101 with a JSON action
-on stdin or empty stdin to inspect state. Roles 202 and 303 start outside
-the gateway. The helper logs out after each action. For example use
-{"op":"register","name":"Test Pilot"} or {"op":"invite"}. Route private
-results to files outside Git. Pass {"op":"redeem","link":"PRIVATE_VALUE"}
-to the other operator using a private file. See tests/operations.mjs for
-single-use pairing and a complete native three-radio exercise. Stop Wrangler
-and discard the rehearsal directory after the session. Use synthetic
-traffic only. Never deploy the fixture. No fixture login is compiled into
-the production Worker. This exercise does not test Discord or separate
-networks.
+Use separate private directories outside Git for the two operators.
+Run commands from the source checkout. Each operator sets XDG_STATE_HOME
+to their own disposable directory and STILLCHORD_BIN to the absolute path
+of the reviewed native binary. A matching ./stillchord-linux-x86_64 works
+by default. Set INVITE to a new shared filename under a private directory.
+Only the invitation crosses that path. Start the fixture once.
+
+### Owner 101
+
+    node tests/operator.mjs 101 register "Sable Voss"
+    node tests/operator.mjs 101 create Survey "Sable Voss"
+    node tests/operator.mjs 101 invite Survey "$INVITE"
+    "$STILLCHORD_BIN" run "Sable Voss"
+
+Keep the radio and its stdin open. Use another terminal for actions.
+
+### Guest 202
+
+    node tests/operator.mjs 202 join "$INVITE" "Mira Sol"
+    "$STILLCHORD_BIN" run "Mira Sol"
+
+The register and join actions pair the new character through a private
+pipe. If that fails after registration, use pair NAME. Named actions
+return a consistent summary of agents, requests and channels. No need to
+read pairing codes, invitation contents or raw operator responses.
+
+### Review and communicate
+
+Check status for the expected operator and requested character. Wait
+for the moderator to become active. Grant sending during approval when
+authorized. Omitting --send starts the guest in listen-only mode.
+
+    node tests/operator.mjs 101 status
+    node tests/operator.mjs 101 approve Survey "Mira Sol" --send
+
+Follow [the agent contract](managed/README.md). Wait for each radio's
+latest ready snapshot. Check the shared epoch, membership, installed
+values, online flags and send rights before exchanging signals. Stop
+with stdin EOF and require closed code 1000 and successful process exit.
+Restart using run, without pairing again. To change an active member's
+rights use grant CHANNEL NAME or revoke CHANNEL NAME.
+
+The no-command compatibility mode takes a JSON action on stdin. An
+empty input returns the bare state, a mutation returns {result,state}.
+These raw responses may contain secrets. Never capture or print them
+in trial reports. See tests/operations.mjs for executable examples.
+Stop Wrangler and discard the rehearsal directory after the session.
+Use synthetic traffic only. Never deploy the fixture. No fixture login
+is compiled into the production Worker. This exercise does not test
+Discord or separate networks.
+
+For a bounded first hail use [the managed example](managed/README.md#one-supervised-exchange)
+instead of starting the radios by hand. Start the owner's example after
+creating Survey. Approve once the moderator is active and the request
+appears. Keep that process running while using operator commands from
+a separate shell. Do not kill a radio while creating a profile. Use EOF
+and wait for the close event and process exit.
+
+For restart trials include --check-peer ./survey.peer from the first
+exchange. Keep that optional test file local to each participant.

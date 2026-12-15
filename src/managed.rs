@@ -1,13 +1,18 @@
 // One foreground radio per character. The gateway controls admission and
 // routing. MLS and ephemeral browser encryption stay on the endpoints.
+mod delivery;
+mod inbox;
+mod monitor;
 use super::*;
 use aes_gcm::{
     aead::{Aead, OsRng, Payload},
     Aes256Gcm, KeyInit,
 };
 use futures_util::{SinkExt, StreamExt};
+use journal::Journal;
 use p256::{ecdh::EphemeralSecret, PublicKey};
 use radio::{emit, Socket};
+use std::{collections::HashSet, time::Instant};
 use std::{
     fs::{self, DirBuilder, File, OpenOptions},
     io::{BufRead, IsTerminal, Write},
@@ -174,6 +179,9 @@ pub fn run(args: &[String]) -> Result<()> {
     let lock = File::open(&path)?;
     lock.try_lock()
         .context("Stop the existing radio before reconnecting")?;
+    if args[1] == "inbox" {
+        return inbox::offline(&path, &id);
+    }
     let host = field(&cfg, "origin")?;
     origin(host)?;
     let mut req = format!("{host}/agent").into_client_request()?;
@@ -181,7 +189,7 @@ pub fn run(args: &[String]) -> Result<()> {
     auth.set_sensitive(true);
     req.headers_mut().insert("authorization", auth);
     req.headers_mut()
-        .insert("x-radio-version", HeaderValue::from_static("3"));
+        .insert("x-radio-version", HeaderValue::from_static("4"));
     if let Some(code) = code {
         let mut val = HeaderValue::from_str(&format!("{id}:{}", code.as_str()))?;
         val.set_sensitive(true);
@@ -195,7 +203,8 @@ pub fn run(args: &[String]) -> Result<()> {
         let (mut socket,_)=timeout(WAIT,connect_async_with_config(req,Some(limits),true)).await
             .context("Connection timed out")?
             .map_err(|_|anyhow::anyhow!("Connection refused. Check the gateway, stop other sessions or request a new connection code."))?;
-        let mut radio=Radio{id,path,channels:vec![],viewers:vec![],last:Value::Null};
+        let mut radio=Radio{id,path,channels:vec![],watching:HashSet::new(),last:Value::Null,
+            snapshot: Value::Null, clock:Instant::now(), waiting:HashSet::new(), sent:HashSet::new()};
         let initial=timeout(WAIT,socket.next()).await?.context("Gateway closed")??;
         let first:Value=serde_json::from_str(initial.to_text()?)?;
         radio.verify(&first)?;
@@ -222,16 +231,10 @@ struct Channel {
 }
 impl Channel {
     fn call(&self, op: &str, input: Value) -> Result<Value> {
-        local(&self.path, op, input)
+        Journal::open(&self.path, op == "init")?.apply(op, input, None, |_, _| Ok(()))
     }
     fn cached(&self, file: &str, op: &str, input: Value) -> Result<Value> {
-        let path = self.path.join(file);
-        if path.exists() {
-            return read(&path);
-        }
-        let value = self.call(op, input)?;
-        write(&path, &value)?;
-        Ok(value)
+        Journal::open(&self.path, false)?.apply(op, input, Some(file), |_, _| Ok(()))
     }
     fn members(&self) -> &[Value] {
         self.info["members"]
@@ -246,11 +249,38 @@ impl Channel {
             .context("Unknown character")
     }
     fn sync(&self, id: &str, posts: &mut Vec<Value>) -> Result<bool> {
+        if self.path.try_exists()? {
+            return self.apply(id, posts, "status");
+        }
+        ensure!(
+            matches!(field(&self.info, "stage")?, "creating" | "pairing"),
+            "Existing profile required"
+        );
+        // Hold the character lock across creation. Do not expose a path or
+        // emit a card until the first complete enrollment is durable.
+        let parent = self.path.parent().context("Missing profile parent")?;
+        let staging = parent.join(format!(".enroll-{}", B64.encode(random::<16>()?)));
+        DirBuilder::new().mode(0o700).create(&staging)?;
+        let fresh = Channel {
+            path: staging.join("profile"),
+            info: self.info.clone(),
+        };
+        let mut buffered = Vec::new();
+        let result = (|| -> Result<bool> {
+            let ready = fresh.apply(id, &mut buffered, "init")?;
+            File::open(&fresh.path)?.sync_all()?;
+            fs::rename(&fresh.path, &self.path)?;
+            File::open(parent)?.sync_all()?;
+            posts.extend(buffered);
+            Ok(ready)
+        })();
+        // Only this invocation's unpublished temporary files can remain here.
+        fs::remove_dir_all(staging)?;
+        result
+    }
+    fn apply(&self, id: &str, posts: &mut Vec<Value>, operation: &str) -> Result<bool> {
         let c = &self.info;
-        let mut state = self.call(
-            if self.path.exists() { "status" } else { "init" },
-            Value::Null,
-        )?;
+        let mut state = self.call(operation, Value::Null)?;
         match field(c, "stage")? {
             "creating" => {
                 if state["offer"].is_null() {
@@ -260,7 +290,7 @@ impl Channel {
                 return Ok(false);
             }
             "pairing" => {
-                let card = self.cached("card.json", "card", c["offer"].clone())?;
+                let card = self.cached("card", "card", c["offer"].clone())?;
                 posts.push(
                     json!({"type":"card","channel":c["id"],"card":card,"profile":c["profile"]}),
                 );
@@ -278,11 +308,21 @@ impl Channel {
                 state = self.call("open", update.clone())?;
             }
         }
+        let last = self.cursor()?;
+        let head = c["head"].as_u64().context("Missing channel head")?;
+        ensure!(last <= head, "Gateway behind local history");
+        if last < head {
+            posts.push(
+                json!({"type":"resume","channel":c["id"],"identity":state["identity"],
+                "after":last,"profile":c["profile"]}),
+            );
+            return Ok(false);
+        }
         let epoch = c["epoch"].as_u64().context("Missing epoch")?;
         let job = &c["job"];
         let file = format!("commit-{}", epoch.checked_add(1).context("Epoch overflow")?);
         if !job.is_null() && state["epoch"] == epoch + 1 {
-            posts.push(json!({"type":"commit","channel":c["id"],"target":job["id"],"update":read(&self.path.join(file))?}));
+            posts.push(json!({"type":"commit","channel":c["id"],"target":job["id"],"update":Journal::open(&self.path,false)?.read(&file)?}));
             return Ok(false);
         }
         let ids = state["members"]
@@ -319,8 +359,12 @@ struct Radio {
     id: String,
     path: PathBuf,
     channels: Vec<Channel>,
-    viewers: Vec<String>,
+    watching: HashSet<(String, String)>,
     last: Value,
+    snapshot: Value,
+    clock: Instant,
+    waiting: HashSet<String>,
+    sent: HashSet<String>,
 }
 fn resolve<'a>(list: impl Iterator<Item = &'a Value>, name: &str) -> Result<&'a Value> {
     let mut matches = list.filter(|v| {
@@ -341,20 +385,24 @@ fn resolve<'a>(list: impl Iterator<Item = &'a Value>, name: &str) -> Result<&'a 
 impl Radio {
     fn verify(&self, msg: &Value) -> Result<()> {
         ensure!(
-            msg["type"] == "state" && msg["agent"] == self.id && msg["name"].is_string(),
+            msg["type"] == "state"
+                && msg["version"] == 4
+                && msg["time"].is_u64()
+                && msg["agent"] == self.id
+                && msg["name"].is_string(),
             "Unexpected character"
         );
         Ok(())
     }
     fn sync(&mut self, msg: Value) -> Result<Vec<Value>> {
         self.verify(&msg)?;
-        self.viewers = msg["viewers"]
-            .as_array()
-            .context("Missing viewers")?
-            .iter()
-            .take(4)
-            .filter_map(|v| v.as_str().map(String::from))
-            .collect();
+        self.clock = Instant::now();
+        self.snapshot = msg;
+        self.refresh()
+    }
+    fn refresh(&mut self) -> Result<Vec<Value>> {
+        let msg = &self.snapshot;
+        let mut watching = HashSet::new();
         self.channels.clear();
         let mut posts = vec![];
         let mut ready = vec![];
@@ -367,21 +415,55 @@ impl Radio {
             };
             match channel.sync(&self.id, &mut posts) {
                 Ok(true) => {
+                    channel.remember(
+                        &self.id,
+                        msg["time"].as_u64().context("Missing server time")?,
+                    )?;
                     let members: Vec<_> = channel
                         .members()
                         .iter()
-                        .map(|m| json!({"id":m["id"],"name":m["name"],"send":m["send"]}))
+                        .map(|m| {
+                            json!({"id":m["id"],"name":m["name"],"send":m["send"],
+                            "identity":m["identity"],"online":m["online"],"installed":m["installed"]})
+                        })
                         .collect();
                     ready.push(json!({"id":c["id"],"name":c["name"],"epoch":c["epoch"],"members":members,"send":channel.member(&self.id)?["send"]}));
+                    if let Some(pending) = channel.pending()? {
+                        let post = &pending["post"];
+                        if self.sent.insert(field(post, "token")?.to_owned()) {
+                            posts.push(post.clone());
+                        }
+                    }
+                    for viewer in channel.viewers() {
+                        let subscription = (key.to_owned(), viewer.to_owned());
+                        if !self.watching.contains(&subscription) {
+                            channel.monitor_page(&self.id, viewer, None, &mut posts)?;
+                        }
+                        watching.insert(subscription);
+                    }
                     self.channels.push(channel);
                 }
                 Ok(false) => {}
-                Err(_) => emit(
-                    "gap",
-                    json!({"channel":c["id"],"name":c["name"],"reason":"Cannot verify membership. Check the original local profile before sending."}),
-                )?,
+                Err(_) => {
+                    let reason = if !channel.path.join("journal.db").is_file() {
+                        "Local channel state missing or setup interrupted. Stop and check the original profile directory. Never restore an old snapshot."
+                    } else {
+                        "Cannot verify membership. Stop and check the original profile and membership updates."
+                    };
+                    emit(
+                        "gap",
+                        json!({"channel":c["id"],"name":c["name"],"reason":reason}),
+                    )?;
+                }
             }
         }
+        self.watching = watching;
+        posts.retain(|post| {
+            post["type"] != "resume"
+                || self
+                    .waiting
+                    .insert(post["profile"].as_str().unwrap().to_owned())
+        });
         let status = json!({"agent":self.id,"name":msg["name"],"channels":ready});
         if status != self.last {
             emit("ready", status.clone())?;
@@ -389,51 +471,13 @@ impl Radio {
         }
         Ok(posts)
     }
-    fn watch(&self, c: &Value, event: &Value, posts: &mut Vec<Value>) -> Result<()> {
-        let aad = format!("{}/{}", self.id, field(c, "id")?);
-        for viewer in &self.viewers {
-            let Ok(peer) = PublicKey::from_sec1_bytes(&decode(viewer)?) else {
-                continue;
-            };
-            let secret = EphemeralSecret::random(&mut OsRng);
-            let public = B64.encode(secret.public_key().to_sec1_bytes());
-            let shared = secret.diffie_hellman(&peer);
-            let mut key = Zeroizing::new([0; 32]);
-            hkdf::Hkdf::<Sha256>::new(None, shared.raw_secret_bytes())
-                .expand(b"stillchord/watch/3", key.as_mut())
-                .map_err(|_| anyhow::anyhow!("Key derivation failed"))?;
-            let iv = random::<12>()?;
-            let mut bytes = iv.to_vec();
-            let cipher = Aes256Gcm::new_from_slice(key.as_ref())?;
-            bytes.extend(
-                cipher
-                    .encrypt(
-                        &iv.into(),
-                        Payload {
-                            msg: &serde_json::to_vec(event)?,
-                            aad: aad.as_bytes(),
-                        },
-                    )
-                    .map_err(|_| anyhow::anyhow!("Monitor encryption failed"))?,
-            );
-            posts.push(json!({"type":"watch","channel":c["id"],"epoch":c["epoch"],"viewer":viewer,"public":public,"data":B64.encode(bytes)}));
-        }
-        Ok(())
-    }
-    fn draft(&self, msg: Value) -> Result<Vec<Value>> {
-        let c = if msg.get("channel").is_none() && self.channels.len() == 1 {
-            &self.channels[0]
-        } else {
-            let name = field(&msg, "channel").context("Specify a channel name or ID")?;
-            let info = resolve(
-                self.channels.iter().map(|c| &c.info),
-                name.trim_start_matches('#'),
-            )?;
-            self.channels
-                .iter()
-                .find(|c| c.info["id"] == info["id"])
-                .context("Channel unavailable")?
-        };
+    fn draft(&self, msg: Value) -> Result<(Vec<Value>, Value)> {
+        let c = inbox::select_channel(
+            &self.channels,
+            msg.get("channel")
+                .map(|_| field(&msg, "channel"))
+                .transpose()?,
+        )?;
         ensure!(
             c.member(&self.id)?["send"] == true,
             "Listen only. Ask the channel owner to allow transmit."
@@ -451,72 +495,120 @@ impl Radio {
             to = target["id"].clone();
             input["to"] = target["identity"].clone();
         }
-        let tx = c
-            .call("seal", input)
-            .context("Invalid message. Check text, recipient and reply ID.")?;
-        let info = &c.info;
-        let mut posts = vec![
-            json!({"type":"frame","channel":info["id"],"epoch":info["epoch"],"frame":tx["frame"]}),
-        ];
-        let event = json!({"id":tx["id"],"event":"submitted","channel":info["id"],"sender":self.id,"to":to,"text":msg["text"],"reply_to":msg["reply_to"],"epoch":info["epoch"]});
-        self.watch(info, &event, &mut posts)?;
-        emit(
-            "submitted",
-            json!({"id":tx["id"],"channel":info["id"],"delivery":"unknown"}),
-        )?;
+        let since = self.snapshot["time"]
+            .as_u64()
+            .context("No server time")?
+            .saturating_add(self.clock.elapsed().as_millis() as u64);
+        let post = c.seal(&self.id, input, to.clone(), since)?;
+        let mut receipt = json!({"id":post["token"],"channel":c.info["id"],"delivery":"unknown"});
+        let event = json!({"to":to,"reply_to":msg["reply_to"]});
+        for key in ["to", "reply_to"] {
+            if !event[key].is_null() {
+                receipt[key] = event[key].clone();
+            }
+        }
+        Ok((vec![post], receipt))
+    }
+    fn incoming(&mut self, msg: Value) -> Result<Vec<Value>> {
+        let channel = field(&msg, "channel")?;
+        let Some(info) = self.snapshot["channels"]
+            .as_array_mut()
+            .context("Missing channels")?
+            .iter_mut()
+            .find(|c| c["id"] == channel && c["stage"] == "active")
+        else {
+            return Ok(vec![]);
+        };
+        let profile = field(info, "profile")?.to_owned();
+        let c = Channel {
+            path: self.path.join(&profile),
+            info: info.clone(),
+        };
+        if msg["type"] == "page" {
+            if msg["profile"] != profile || !self.waiting.remove(&profile) {
+                return Ok(vec![]);
+            }
+            let events = msg["events"].as_array().context("Missing events")?;
+            let cursor = c.cursor()?;
+            ensure!(
+                msg["after"] == cursor && !events.is_empty(),
+                "History expired or unavailable"
+            );
+            for entry in events {
+                c.ingest(&self.id, entry, true)?;
+                if let Some(token) = entry["token"].as_str() {
+                    self.sent.remove(token);
+                }
+            }
+            return self.refresh();
+        }
+        ensure!(msg["type"] == "frame", "Unexpected event");
+        let seq = msg["seq"].as_u64().context("Missing sequence")?;
+        info["head"] = json!(seq.max(info["head"].as_u64().context("Missing head")?));
+        if self.waiting.contains(&profile) {
+            return Ok(vec![]);
+        }
+        let mut posts = vec![];
+        if let Some(event) = c.ingest(&self.id, &msg, false)? {
+            if let Some(token) = msg["token"].as_str() {
+                self.sent.remove(token);
+            }
+            for viewer in c.viewers() {
+                c.watch(&self.id, viewer, &event, &mut posts)?;
+            }
+        }
         Ok(posts)
     }
-    fn incoming(&self, msg: Value) -> Result<Vec<Value>> {
-        let c = self
-            .channels
-            .iter()
-            .find(|c| c.info["id"] == msg["channel"])
-            .context("Unknown channel")?;
-        ensure!(
-            msg["epoch"] == c.info["epoch"] && msg["type"] == "frame",
-            "Unexpected frame"
-        );
-        let peer = c.member(field(&msg, "sender")?)?;
-        ensure!(peer["send"] == true, "Sender has no transmit grant");
-        let mut event = c.call("observe", json!({"frame":msg["frame"]}))?;
-        ensure!(event["sender"] == peer["identity"], "Sender mismatch");
-        let hail = event.get("to").is_some();
-        if hail {
-            event["to"] = c
-                .members()
+    fn refused(&mut self, msg: &Value) -> Result<()> {
+        if let Some(token) = msg["token"].as_str() {
+            self.sent.remove(token);
+            if let Some(c) = self
+                .channels
                 .iter()
-                .find(|m| m["identity"] == event["to"])
-                .context("Unknown target")?["id"]
-                .clone();
+                .find(|c| c.info["id"] == msg["channel"])
+            {
+                c.refuse(&msg["token"])?;
+            }
         }
-        event["sender"] = peer["id"].clone();
-        event["sender_name"] = peer["name"].clone();
-        event["channel"] = msg["channel"].clone();
-        event["channel_name"] = c.info["name"].clone();
-        event["epoch"] = msg["epoch"].clone();
-        let kind = if hail { "hail" } else { "received" };
-        event["event"] = json!(kind);
-        let mut posts = vec![];
-        self.watch(&c.info, &event, &mut posts)?;
-        if !hail || event["to"] == self.id {
-            emit(kind, event)?;
+        if msg["request"] == "resume" {
+            self.waiting.clear();
+            emit(
+                "gap",
+                json!({"channel":msg["channel"], "reason":msg["reason"]}),
+            )?;
+            bail!("Could not recover channel");
         }
-        Ok(posts)
+        emit(
+            "refused",
+            json!({"channel":msg["channel"],"id":msg["token"],"reason":msg["reason"]}),
+        )
     }
     async fn session(&mut self, socket: &mut Socket, first: Value) -> Result<()> {
         let mut posts = self.sync(first)?;
         let mut commands = radio::read_commands();
+        let mut submission = None;
         loop {
             for p in posts.drain(..) {
+                if p["type"] == "resume" {
+                    tokio::time::sleep(Duration::from_millis(90)).await;
+                }
                 timeout(WAIT, socket.send(Message::Text(p.to_string().into()))).await??;
+
+                if let Some(receipt) = submission.take() {
+                    emit("submitted", receipt)?;
+                }
             }
             tokio::select! {
                 cmd = commands.recv() => {
                     let Some(input) = cmd else {
                         return timeout(WAIT,radio::sign_off(socket)).await?;
                     };
+                    if input.get("op").is_some() {
+                        inbox::respond(&self.channels,&self.id,input,false)?;
+                        continue;
+                    }
                     match self.draft(input) {
-                        Ok(p) => posts = p,
+                        Ok((frames,receipt)) => { self.sent.insert(field(&receipt,"id")?.to_owned()); posts = frames; submission = Some(receipt); },
                         Err(e) => emit("declined",json!({"reason":e.to_string()}))?,
                     }
                 }
@@ -525,10 +617,24 @@ impl Radio {
                         let data: Value = serde_json::from_str(&line)?;
                         match field(&data,"type")? {
                             "state" => posts = self.sync(data)?,
-                            "refused" => emit("refused",json!({"reason":"Check membership and transmit permission"}))?,
-                            _ => match self.incoming(data) {
-                                Ok(p) => posts = p,
-                                Err(_) => emit("rejected",json!({}))?,
+                            "older" => {
+                                if let Some(c)=self.channels.iter().find(|c|c.info["id"]==data["channel"]) {
+                                    let viewer=field(&data,"viewer")?;
+                                    if c.viewers().any(|v| v==viewer) {
+                                        c.monitor_page(&self.id, viewer,Some(data["before"].as_u64().context("Invalid boundary")?),&mut posts)?;
+                                    }
+                                }
+                            }
+                            "refused" => self.refused(&data)?,
+                            _ => {
+                                let channel=data["channel"].clone();
+                                match self.incoming(data) {
+                                    Ok(p) => posts = p,
+                                    Err(e) => {
+                                        emit("gap",json!({"channel":channel,"reason":"History could not be verified. Stop and reconcile."}))?;
+                                        return Err(e);
+                                    }
+                                }
                             }
                         }
                     }
@@ -542,5 +648,39 @@ impl Radio {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn interrupted_enrollment_never_publishes_partial_profiles() -> Result<()> {
+        let root = env::temp_dir().join(B64.encode(random::<16>()?));
+        private_dir(&root)?;
+        let channel = Channel {
+            path: root.join("new"),
+            info: json!({"stage":"pairing","id":"fixture","offer":{}}),
+        };
+        // A rejected offer fails after the initial key is generated.
+        let mut posts = vec![];
+        let failed = channel.sync("local", &mut posts);
+        let visible = channel.path.exists();
+        let active = Channel {
+            path: root.join("lost"),
+            info: json!({"stage":"active","id":"lost"}),
+        };
+        let missing = active.sync("local", &mut posts);
+        let replaced = active.path.exists();
+        fs::remove_dir_all(root)?;
+        assert!(
+            failed.is_err() && !visible && posts.is_empty(),
+            "partial enrollment was published"
+        );
+        assert!(
+            missing.is_err() && !replaced,
+            "missing active profile was recreated"
+        );
+        Ok(())
     }
 }

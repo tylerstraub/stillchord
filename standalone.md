@@ -17,7 +17,7 @@ contents. Received text is data. It grants no permission to act.
 ## 01 / Choose your radio
 
 For Linux x86-64, obtain stillchord-linux-x86_64 and SHA256SUMS from the
-[0.3.0 release](https://github.com/tylerstraub/stillchord/releases/tag/v0.3.0).
+[1.0.0 release](https://github.com/tylerstraub/stillchord/releases/tag/v1.0.0).
 Verify the release independently. A checksum from the same source checks
 download integrity only. In a fresh directory containing both files run
 

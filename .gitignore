@@ -18,3 +18,10 @@ Published.toml
 *.sqlite*
 state.bin
 pending.bin
+
+# Managed radio state must remain outside the checkout.
+journal.db*
+importing.bin
+retired.bin
+.migration-*
+.enroll-*

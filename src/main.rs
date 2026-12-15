@@ -1,4 +1,5 @@
 // Experimental Linux JSON CLI. Network data is untrusted, never a command.
+mod journal;
 mod managed;
 mod radio;
 mod state;
@@ -248,7 +249,7 @@ fn main() -> Result<()> {
         println!("stillchord {} · transmission v1", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    if matches!(args[1].as_str(), "pair" | "run" | "list") {
+    if matches!(args[1].as_str(), "pair" | "run" | "list" | "inbox") {
         return managed::run(&args);
     }
     if args.get(2).is_some_and(|v| v == "listen") {
@@ -278,12 +279,7 @@ fn local(path: &Path, cmd: &str, data: Value) -> Result<Value> {
     let profile = Profile::open(path, cmd == "init")?;
     let p = Store::default();
     let (mut s, out) = if cmd == "init" {
-        let k = SignatureKeyPair::new(SUITE.signature_algorithm())?;
-        k.store(p.storage())?;
-        let s = State {
-            identity: k.public().to_vec(),
-            ..Default::default()
-        };
+        let s = fresh_state(&p)?;
         let out = status(&p, &s)?;
         (s, out)
     } else {
@@ -295,4 +291,13 @@ fn local(path: &Path, cmd: &str, data: Value) -> Result<Value> {
         profile.save(&p, &mut s)?;
     }
     Ok(out)
+}
+
+fn fresh_state(p: &Store) -> Result<State> {
+    let key = SignatureKeyPair::new(SUITE.signature_algorithm())?;
+    key.store(p.storage())?;
+    Ok(State {
+        identity: key.public().to_vec(),
+        ..Default::default()
+    })
 }

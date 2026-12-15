@@ -2,7 +2,7 @@
 // A random key alongside the snapshot protects a copied snapshot, not a stolen directory.
 use anyhow::{ensure, Context, Result};
 use chacha20poly1305::{
-    aead::{Aead, AeadCore, OsRng},
+    aead::{Aead, AeadCore, OsRng, Payload},
     KeyInit, XChaCha20Poly1305, XNonce,
 };
 use openmls::prelude::OpenMlsProvider;
@@ -73,18 +73,43 @@ impl Profile {
     }
     pub fn load(&self, p: &OpenMlsRustCrypto) -> Result<State> {
         let data = fs::read(self.root.join("state.bin"))?;
-        ensure!(data.len() > 24, "missing snapshot");
+        self.restore(p, &data, b"")
+    }
+    pub fn decrypt<T: serde::de::DeserializeOwned>(&self, data: &[u8], aad: &[u8]) -> Result<T> {
+        ensure!(data.len() > 24, "missing encrypted record");
         let plain = Zeroizing::new(
             self.cipher
-                .decrypt(XNonce::from_slice(&data[..24]), &data[24..])
+                .decrypt(
+                    XNonce::from_slice(&data[..24]),
+                    Payload {
+                        msg: &data[24..],
+                        aad,
+                    },
+                )
                 .ok()
-                .context("invalid snapshot")?,
+                .context("invalid encrypted record")?,
         );
-        let mut state: State = serde_json::from_slice(&plain)?;
+        Ok(serde_json::from_slice(&plain)?)
+    }
+    pub fn restore(&self, p: &OpenMlsRustCrypto, data: &[u8], aad: &[u8]) -> Result<State> {
+        let mut state: State = self.decrypt(data, aad)?;
         *p.storage().values.write().unwrap() = state.storage.drain(..).collect();
         Ok(state)
     }
     pub fn save(&self, p: &OpenMlsRustCrypto, state: &mut State) -> Result<()> {
+        let data = self.snapshot(p, state, b"")?;
+        let temp = self.root.join("pending.bin");
+        write(&temp, &data).context("cannot create snapshot, inspect interrupted write")?;
+        fs::rename(temp, self.root.join("state.bin"))?;
+        self.lock.sync_all()?;
+        Ok(())
+    }
+    pub fn snapshot(
+        &self,
+        p: &OpenMlsRustCrypto,
+        state: &mut State,
+        aad: &[u8],
+    ) -> Result<Vec<u8>> {
         state.storage = p
             .storage()
             .values
@@ -93,19 +118,24 @@ impl Profile {
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
+        self.encrypt(state, aad)
+    }
+    pub fn encrypt<T: Serialize>(&self, state: &T, aad: &[u8]) -> Result<Vec<u8>> {
         let bytes = Zeroizing::new(serde_json::to_vec(state)?);
         let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
         let mut data = nonce.to_vec();
         data.extend(
             self.cipher
-                .encrypt(&nonce, bytes.as_slice())
+                .encrypt(
+                    &nonce,
+                    Payload {
+                        msg: bytes.as_slice(),
+                        aad,
+                    },
+                )
                 .ok()
                 .context("encryption failed")?,
         );
-        let temp = self.root.join("pending.bin");
-        write(&temp, &data).context("cannot create snapshot, inspect interrupted write")?;
-        fs::rename(temp, self.root.join("state.bin"))?;
-        self.lock.sync_all()?;
-        Ok(())
+        Ok(data)
     }
 }

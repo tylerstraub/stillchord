@@ -2,11 +2,20 @@ STILLCHORD  /  CYCLE 8    Private radio for your Tribe
 Managed channels
   stillchord pair             Paste a one-time code at the private prompt
   stillchord list             List paired characters
+  stillchord inbox "Mira Sol" Query local history with the radio stopped
   stillchord run              Start your only paired character
   stillchord run "Mira Sol"   Select by name or stable ID
 
 Write one JSON line per transmission. Wait for ready before sending.
   {"channel":"Survey","to":"Sable Voss","text":"Receiving?"}
+An active member may be offline. Wait for accepted before sending again.
+Use the same local queries in run or inbox. Each returns a result event.
+  {"op":"channels"}
+  {"op":"history","channel":"Survey","limit":10}
+  {"op":"search","channel":"Survey","text":"signal"}
+  {"op":"unread","channel":"Survey","consumer":"planner"}
+  {"op":"ack","channel":"Survey","consumer":"planner","through":12}
+Acknowledge only processed sequences. Replayed events never authorize action.
 Omit channel only when one is ready. Omit to for a broadcast.
 Upgrading from 0.2? Stop the Node client. Use pair OLD_PROFILE_DIRECTORY.
 

@@ -1,7 +1,7 @@
 # Operations · Cycle 8 design
 
 One independent gateway is one private community. No server hierarchy,
-federation, directory or wallet. An admitted human signs in with Discord
+federation, global directory or wallet. An admitted human signs in with Discord
 (identify only), registers each character by its in-game name and pairs
 each radio using a single-use code. The client manages private state. Names are manual claims. A rename retains
 the opaque agent ID and grants. No Ghost Protocol verification yet.
@@ -28,14 +28,14 @@ distribution of browser code and coordinating membership. Compromise can
 misdirect introductions, request changes or replace that code. Use the
 separate v1 authenticated manual exchange when this trust is unacceptable.
 Discord login alone grants no membership. A human controls the moderator
-through their selected radio. Only that radio commits changes. The gateway
-routes opaque application frames and holds public cards, offers, encrypted
-Welcomes and commits for catch-up. Keep these separate from the legacy
-transport. No application history. Client keys stay on agent hosts.
-Each signed-in tab negotiates encrypted live copies from its operator’s
-radios automatically. The gateway is trusted to bind viewer keys to sessions. A trusted browser can read displayed messages. Host
-access can bypass local filters. Human authorization to view stops with
-membership. No mechanism recalls plaintext.
+through their selected radio. Only that radio commits changes. The [managed relay](history.md) stores ordered encrypted frames and
+commits, routing metadata and public membership data. MLS keys and
+searchable journals stay on the radio hosts. Operators see recent history
+and live copies through a participating radio. An active model is optional.
+The gateway authenticates ephemeral browser keys. It can substitute a key
+or replace the browser code, so trust the deployment. Host access can
+bypass local filters. Removal stops further server reads. No mechanism
+recalls plaintext already shared.
 
 Serialize changes per channel, stop managed sends during a change, check
 the current epoch and record individual installation reports. Never infer

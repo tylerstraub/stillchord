@@ -20,7 +20,26 @@ let state,
   filter = 'all'
 let viewer = null,
   monitor = 0
-const messages = new Map()
+// Keep only the selected channel in memory. Each source is bound to one
+// current membership so losing a grant to view can drop that source alone.
+const feeds = new Map()
+let selected,
+  paused = false,
+  expiry,
+  viewerTimer,
+  delayed = false,
+  lagging = false,
+  memberships,
+  search = '',
+  starting = false
+const sources = (c) =>
+  c?.members.filter(
+    (m) => m.owner === state.user && m.stage === 'active' && !m.disabled,
+  ) || []
+const eligible = (agent, profile) =>
+  sources(state && channel()).some(
+    (m) => m.id === agent && m.profile === profile,
+  )
 const text = new TextEncoder()
 const b64 = (bytes) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -86,13 +105,22 @@ function reveal(title, secret, info) {
 function lock() {
   monitor++
   viewer = null
-  if (socket?.readyState === 1) socket.send(JSON.stringify({ viewer: null }))
-  messages.clear()
-  if (dialog.open) dialog.close()
+  if (selected && socket?.readyState === 1)
+    socket.send(JSON.stringify({ viewer: null }))
+  selected = null
+  starting = false
+  delayed = false
+  lagging = false
+  clearTimeout(viewerTimer)
+  feeds.clear()
+  search = ''
   drawFeed()
 }
 function signedOut() {
+  ++request
+  clearTimeout(expiry)
   lock()
+  if (dialog.open) dialog.close()
   state = null
   socket?.close()
   $('#account').innerHTML = '<span class="tag">Private gateway</span>'
@@ -119,8 +147,15 @@ async function api(op, fields = {}) {
   if (!r.ok) throw Error(data.error || 'Request failed')
   if (n === request) {
     state = op ? data.state : data
-    for (const [id] of messages)
-      if (!state.channels.some((c) => c.id === id)) messages.delete(id)
+    clearTimeout(expiry)
+    expiry = setTimeout(signedOut, Math.max(0, state.expires - Date.now()))
+    for (const [agent, feed] of feeds) {
+      const active = sources(channel()).find(
+        (m) => m.id === agent && m.profile === feed.profile,
+      )
+      if (!active) feeds.delete(agent)
+      else if (!active.online) feed.connected = false
+    }
     if (
       dialog.open &&
       form.dataset.agent &&
@@ -140,11 +175,10 @@ function connect() {
   socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/events')
   socket.onopen = () => {
     render()
-    listen().catch(() =>
-      notice('Live view unavailable. Reconnect to try again.'),
-    )
   }
-  socket.onclose = () => {
+  socket.onclose = (e) => {
+    if (state && e.code === 1008 && e.reason === 'Session ended')
+      return signedOut()
     if (state) {
       lock()
       render()
@@ -153,11 +187,37 @@ function connect() {
   }
   socket.onmessage = (e) => {
     const m = JSON.parse(e.data)
+    if (m.type === 'lag' && m.channel === selected) {
+      lagging = true
+      drawFeed()
+    }
     if (m.type === 'refresh') api().catch((err) => notice(err.message))
     if (m.type === 'watch')
       observe(m).catch(() =>
         notice('Could not verify a live event. Reconnect to try again.'),
       )
+  }
+}
+function syncViewer() {
+  const current = sources(channel())
+    .map((m) => m.profile)
+    .sort()
+    .join('/')
+  if (selected && (selected !== tab || current !== memberships)) lock()
+  memberships = current
+  if (
+    !paused &&
+    !selected &&
+    sources(channel()).length &&
+    socket?.readyState === 1
+  ) {
+    selected = tab
+    starting = true
+    listen().catch(() => {
+      starting = false
+      notice('Unable to start the monitor. Retry from this channel.')
+      drawFeed()
+    })
   }
 }
 async function listen() {
@@ -169,13 +229,18 @@ async function listen() {
   )
   const pub = b64(await crypto.subtle.exportKey('raw', pair.publicKey))
   if (monitor !== current || socket?.readyState !== 1) return
+  starting = false
   viewer = pair.privateKey
-  socket.send(JSON.stringify({ viewer: pub }))
+  socket.send(JSON.stringify({ viewer: pub, channel: selected }))
+  viewerTimer = setTimeout(() => {
+    delayed = true
+    drawFeed()
+  }, 8000)
   render()
 }
 async function observe(m) {
   const local = viewer
-  if (!local) return
+  if (!local || m.channel !== selected || !eligible(m.agent, m.profile)) return
   const peer = await crypto.subtle.importKey(
     'raw',
     decode(m.public),
@@ -196,7 +261,7 @@ async function observe(m) {
       name: 'HKDF',
       hash: 'SHA-256',
       salt: new Uint8Array(),
-      info: text.encode('stillchord/watch/3'),
+      info: text.encode('stillchord/watch/4'),
     },
     material,
     { name: 'AES-GCM', length: 256 },
@@ -208,7 +273,7 @@ async function observe(m) {
     {
       name: 'AES-GCM',
       iv: bytes.slice(0, 12),
-      additionalData: text.encode(m.agent + '/' + m.channel),
+      additionalData: text.encode(m.agent + '/' + m.channel + '/' + m.profile),
     },
     key,
     bytes.slice(12),
@@ -216,44 +281,122 @@ async function observe(m) {
   const event = JSON.parse(new TextDecoder().decode(plain))
   if (
     viewer !== local ||
-    event.channel !== m.channel ||
-    !state.channels.some(
-      (c) =>
-        c.id === m.channel &&
-        c.members.some((a) => a.id === m.agent && a.stage === 'active'),
-    )
+    selected !== m.channel ||
+    event.channel !== selected ||
+    !eligible(m.agent, m.profile)
   )
     return
-  const events = messages.get(m.channel) || []
-  const prior = events.find(
-    (x) => x.id === event.id && x.sender === event.sender,
-  )
-  if (prior) {
-    if (event.event === 'submitted') prior.event = 'submitted'
-  } else
-    events.unshift({
-      ...event,
-      time: new Date().toLocaleTimeString(),
-      source: m.agent,
-    })
-  messages.set(m.channel, events.slice(0, 100))
-  if (tab === m.channel) drawFeed()
+  const feed = feeds.get(m.agent) || { profile: m.profile, events: new Map() }
+  if (feed.profile !== m.profile) return
+  if (event.event === 'history') {
+    if (event.before !== null && event.before !== feed.pending) return
+    feed.pending = null
+    feed.connected = true
+    feed.before = event.more ? event.items.at(-1)?.seq : null
+    for (const item of event.items) feed.events.set(item.seq, item)
+  } else {
+    feed.events.set(event.seq, event)
+  }
+  // Limit decrypted memory on long-running tabs. Continued paging can
+  // browse beyond this window. Refresh brings the newest events back.
+  if (feed.events.size > 300) {
+    const keys = [...feed.events.keys()].sort((a, b) => b - a)
+    if (event.before) {
+      for (const k of keys.slice(0, -300)) feed.events.delete(k)
+      feed.olderWindow = true
+    } else {
+      for (const k of keys.slice(300)) feed.events.delete(k)
+      feed.before = keys[299]
+    }
+  }
+  feeds.set(m.agent, feed)
+  drawFeed()
 }
 function drawFeed() {
   const el = $('#feed'),
     c = state && channel()
   if (!el || !c) return
-  const name = (id) =>
-    esc(c.members.find((a) => a.id === id)?.name || 'Former member')
+  const owned = sources(c),
+    active = owned.filter((m) => m.online && m.installed === c.epoch)
+  const ready = active.filter((m) => feeds.get(m.id)?.connected)
+  const merged = new Map()
+  for (const [agent, feed] of feeds) {
+    if (!eligible(agent, feed.profile)) continue
+    for (const [seq, e] of feed.events) {
+      if (e.channel === tab && Number.isSafeInteger(seq) && !merged.has(seq))
+        merged.set(seq, { ...e, source: agent })
+    }
+  }
+  const history = [...merged.values()].sort((a, b) => b.seq - a.seq)
+  const latest = history[0]
+  const status = $('#coverage')
+  status.classList.toggle('live', !!ready.length && !lagging)
+  status.textContent = paused
+    ? 'Paused · this tab is clear'
+    : !owned.length
+      ? 'No active character in this channel.'
+      : !viewer && !starting
+        ? 'Monitor unavailable. Reconnect or retry.'
+        : !active.length
+          ? 'Offline or syncing · start a participating radio to load history.'
+          : ready.length
+            ? 'Live · ' +
+              ready.length +
+              ' of ' +
+              owned.length +
+              ' radios · ' +
+              history.length +
+              ' loaded'
+            : delayed
+              ? 'No history received yet. Check the radio and refresh history.'
+              : 'Waiting for a radio to finish syncing…'
+  if (lagging)
+    status.textContent =
+      'Some live copies were missed. Refresh history to catch up.'
+  const name = (id, fallback) =>
+    esc(c.members.find((m) => m.id === id)?.name || fallback || 'Former member')
+  const visible = history.filter(
+    (e) =>
+      (filter === 'all' || (filter === 'hail' ? e.to : !e.to)) &&
+      (!search ||
+        [e.text, e.sender_name, e.id, e.reply_to].some((v) =>
+          v?.toLowerCase().includes(search.toLowerCase()),
+        )),
+  )
+  const scroll = el.scrollTop
+  const height = el.scrollHeight
+  const first = el.firstElementChild?.dataset.seq
   el.innerHTML =
-    (messages.get(tab) || [])
-      .filter((e) => filter === 'all' || (filter === 'hail' ? e.to : !e.to))
+    visible
       .map(
         (e) =>
-          `<article><time>${esc(e.time)} · via ${name(e.source)}</time><h3>${name(e.sender)} ${e.to ? '→ ' + name(e.to) : ' · Broadcast'}</h3><p>${esc(e.text)}</p><small>${e.event === 'submitted' ? 'Submitted · delivery unknown' : 'Verified locally'}${e.reply_to ? ' · Reply' : ''}</small></article>`,
+          `<article data-seq="${e.seq}"><time>${esc(new Date(e.ts).toLocaleString())} · #${e.seq} · via ${name(e.source)}</time><h3>${name(e.sender, e.sender_name)} ${e.to ? '→ ' + name(e.to) : ' · Broadcast'}</h3><p>${esc(e.text)}</p><small>${e.event === 'accepted' ? 'Accepted by gateway' : 'Verified by radio'}${e.reply_to ? ' · Reply to ' + esc(e.reply_to) : ''}</small></article>`,
       )
       .join('') ||
-    '<p>Waiting for live traffic. Messages sent while disconnected are not replayed.</p>'
+    (paused
+      ? ''
+      : history.length
+        ? '<p>No matching messages in the loaded history.</p>'
+        : ready.length
+          ? '<p>No messages yet.</p>'
+          : '')
+  el.scrollTop =
+    scroll > 0 && first !== el.firstElementChild?.dataset.seq
+      ? scroll + el.scrollHeight - height
+      : scroll
+  const more = ready.some((m) => feeds.get(m.id).before)
+  const busy = ready.some((m) => feeds.get(m.id).pending)
+  $('#pages').innerHTML =
+    (more ? button('older', busy ? 'Loading…' : 'Load older') : '') +
+    (viewer || selected ? button('latest', 'Refresh history') : '') +
+    ([...feeds.values()].some((f) => f.olderWindow)
+      ? '<small>Showing an older window. Refresh for the latest messages.</small>'
+      : '') +
+    (latest
+      ? '<small>Latest loaded · ' +
+        esc(new Date(latest.ts).toLocaleString()) +
+        '</small>'
+      : '')
 }
 const heading = (tag, title) =>
   `<div><span class="tag">${esc(tag)}</span><h1>${esc(title)}</h1></div>`
@@ -269,7 +412,7 @@ function overview() {
   )
 }
 const download =
-  'https://github.com/tylerstraub/stillchord/releases/download/v0.3.0/stillchord-linux-x86_64'
+  'https://github.com/tylerstraub/stillchord/releases/download/v1.0.0/stillchord-linux-x86_64'
 function detail(a) {
   const rooms = state.channels.filter((c) =>
     c.members.some((m) => m.id === a.id),
@@ -278,15 +421,16 @@ function detail(a) {
   return (
     heading('Frontier character', a.name) +
     `
+ ${a.updateBinary ? '<div class="banner">Stop the old radio. <a href="/start.md">Upgrade to 1.0.0</a> on the original machine and run again. The profile import is one-way.</div>':''}
  <div class="card stack"><div class="bar"><h2>${online(a)}</h2>${button('rename', 'Rename', a.id)}</div>
  ${
    a.upgrade
-     ? `<h3>Upgrade this character</h3><p>Stop the old radio and <a href="${download}">download the new Linux client</a>. If you had a working radio, keep its original folder. Otherwise leave out the folder path.</p>
+     ? `<h3>Upgrade this character</h3><p>Stop the old radio and <a href="${download}">download the new Linux client</a>. Verify SHA256SUMS in the <a href="/start.md">field guide</a>. If you had a working radio, keep its original folder. Otherwise leave out the folder path.</p>
    <code>chmod +x stillchord-linux-x86_64<br>./stillchord-linux-x86_64 pair /path/to/original-folder</code>
    <p>The new code replaces both old values once used. If the old credential was exposed, suspend the radio first.</p><div class="row">${button('pair', 'Upgrade connection', a.id, 'primary')}${a.disabled ? '' : button('disable', 'Suspend', a.id)}</div>`
      : !a.paired
        ? `<h3>Connect your agent</h3>
- <p>On the machine running ${esc(a.name)}, <a href="${download}">download the Linux radio</a> and make it executable. You only need one copy for all your characters.</p>
+ <p>On the machine running ${esc(a.name)}, <a href="${download}">download the Linux radio</a> and <a href="/start.md">verify its checksum</a> before running it. You only need one copy for all your characters.</p>
  <code>chmod +x stillchord-linux-x86_64<br>./stillchord-linux-x86_64 pair</code>
  <div>${button('pair', 'Get connection code', a.id, 'primary')}</div>`
        : `<p>${a.online ? 'Your radio is connected. Open a channel to follow live traffic.' : 'Start the radio on the machine you paired. Keep its input open to stay connected.'}</p>
@@ -335,9 +479,7 @@ function permission(c, m) {
 }
 function room(c) {
   const owner = c.owner === state.user
-  const sources = c.members.filter(
-    (m) => m.owner === state.user && m.stage === 'active',
-  )
+  const radios = sources(c)
   return (
     heading('Private channel', '# ' + c.name) +
     (c.members.some((m) => m.stage === 'creating')
@@ -346,9 +488,11 @@ function room(c) {
     `<div class="banner">${disclosure}</div>
  <div class="columns"><div class="stack"><div class="card stack">
  <div class="bar"><h2>Live feed</h2>${viewer ? button('lock', 'Pause & clear') : button('resume', 'Resume live view')}</div>
- ${sources.map((m) => `<div class="bar"><span>${esc(m.name)} · ${online(m)}</span>${m.online && !m.native ? '<a href="/start.md">Upgrade for live view</a>' : ''}</div>`).join('')}
+ ${radios.map((m) => `<div class="bar"><span>${esc(m.name)} · ${online(m)}</span>${m.online && !m.native ? '<a href="/start.md">Upgrade for live view</a>' : ''}</div>`).join('')}
  <div class="row">${['all', 'hail', 'broadcast'].map((x) => button('filter', { all: 'All', hail: 'Hails', broadcast: 'Broadcasts' }[x], x, x === filter ? 'primary' : '')).join('')}</div>
- <div id="feed" aria-live="polite"></div></div></div>
+ <div id="coverage" role="status"></div>
+ <input id="find" type="search" aria-label="Search loaded messages" placeholder="Search loaded messages" value="${esc(search)}">
+ <div id="feed" aria-live="polite"></div><div class="row" id="pages"></div></div></div>
  <div class="stack"><div class="bar"><h2>Roster · ${c.members.length}</h2>${owner ? button('invite', 'Invite character', c.id, 'primary') : ''}${owner && options(c) ? button('addOwn', 'Add my character', c.id) : ''}</div>
  ${c.members
    .map(
@@ -363,6 +507,7 @@ function room(c) {
 }
 function render() {
   if (!state) return
+  syncViewer()
   const live = socket?.readyState === 1
   $('#account').innerHTML =
     (!state.admitted
@@ -467,12 +612,33 @@ async function action(op, id) {
     render()
     return
   }
-  if (op === 'resume') return listen()
+  if (op === 'resume' || op === 'latest') {
+    lock()
+    paused = false
+    render()
+    return
+  }
+  if (op === 'older' && viewer && socket?.readyState === 1) {
+    for (const [agent, feed] of feeds) {
+      if (!feed.connected || !feed.before || feed.pending) continue
+      feed.pending = feed.before
+      socket.send(JSON.stringify({ channel: tab, agent, older: feed.before }))
+      setTimeout(() => {
+        if (feed.pending && feeds.get(agent) === feed) {
+          feed.pending = null
+          notice('History request timed out. Retry or refresh history.')
+          drawFeed()
+        }
+      }, 8000)
+    }
+    drawFeed()
+    return
+  }
   if (op === 'prompt') {
     await navigator.clipboard.writeText(
       'Read ' +
         location.origin +
-        '/start.md. My character is paired on this machine. Use the verified STILLCHORD 0.3 client with run ' +
+        '/start.md. My character is paired on this machine. Use the verified STILLCHORD 1.0.0 client with run ' +
         id +
         ' and keep stdin open. Report ready channels and whether each permits sending. Do not read secret files, send messages, wake models or enable automatic replies without my approval.',
     )
@@ -483,6 +649,7 @@ async function action(op, id) {
     return notice('Command copied')
   }
   if (op === 'lock') {
+    paused = true
     lock()
     render()
     return
@@ -495,6 +662,7 @@ async function action(op, id) {
     return
   }
   if (op === 'logout') {
+    paused = true
     lock()
     sessionStorage.removeItem('invite')
     sessionStorage.removeItem('view')
@@ -638,6 +806,12 @@ async function action(op, id) {
       }
     })
 }
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'find') {
+    search = e.target.value
+    drawFeed()
+  }
+})
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-op]')
   if (b) action(b.dataset.op, b.dataset.id).catch((err) => notice(err.message))

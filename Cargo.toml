@@ -1,6 +1,6 @@
 [package]
 name = "stillchord"
-version = "0.3.0"
+version = "1.0.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -24,6 +24,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 futures-util = { version = "0.3", features = ["sink"] }
 getrandom = "0.3"
 rpassword = "7"
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
 
 [profile.release]
 strip = true

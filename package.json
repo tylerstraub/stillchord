@@ -5,9 +5,10 @@
   "scripts": {
     "test": "node tests/pilot.mjs",
     "dev": "wrangler dev --local --ip 127.0.0.1",
-    "verify": "cargo fmt --check && cargo clippy --locked -- -D warnings && cargo test --locked && cargo build --locked && python3 tests/profiles.py && npm test && node tests/operations.mjs && wrangler deploy --dry-run"
+    "verify": "cargo fmt --check && cargo clippy --locked -- -D warnings && cargo test --locked && cargo build --locked && node tests/release.mjs && python3 tests/profiles.py && npm test && node tests/history.mjs && node tools/history-budget.mjs 40 16384 && node tests/operations.mjs && wrangler deploy --dry-run"
   },
   "devDependencies": {
+    "miniflare": "5.20261208.1",
     "wrangler": "4.173.1",
     "ws": "8.23.2"
   }

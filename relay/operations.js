@@ -1,5 +1,6 @@
-// One small, independent community per deployment. Application ciphertext is live only.
+// One small, independent community per deployment.
 import { DurableObject } from 'cloudflare:workers'
+import { History, admit } from './history.js'
 import { reserve, consume } from './limits.js'
 const random = () => crypto.randomUUID()
 const now = () => Date.now()
@@ -81,9 +82,14 @@ export class Operations extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
     this.sql = ctx.storage.sql
+    this.history = new History(ctx.storage)
+    ctx.blockConcurrencyWhile(() => this.history.recoverAlarm(now()))
     this.sql.exec(
       'CREATE TABLE IF NOT EXISTS community (id INTEGER PRIMARY KEY, data TEXT)',
     )
+  }
+  alarm() {
+    return this.history.prune(now())
   }
   read() {
     return (
@@ -189,7 +195,8 @@ export class Operations extends DurableObject {
         !req.headers.has('Origin') && /^Bearer [a-zA-Z0-9_-]{43}$/.test(auth),
       )
       const pair = req.headers.get('X-Radio-Pair')
-      const native = req.headers.get('X-Radio-Version') === '3'
+      const native = req.headers.get('X-Radio-Version') === '4'
+      requireThat(native, 'Upgrade the radio')
       const digest = await hash(auth.slice(7))
       const claim = pair && (await hash(pair))
       const d = this.read()
@@ -202,13 +209,20 @@ export class Operations extends DurableObject {
             !list(d.agents).some((x) => x.digest === digest),
         )
         entry.digest = digest
-        entry.pairedVersion = 3
+        entry.pairedVersion = 4
         entry.disabled = false
         delete entry.pair
       }
       const a = list(d.agents).find((x) => x.digest === digest && !x.disabled)
       requireThat(a)
-      return this.connect(req, d, { agent: a.id, digest, native })
+      if (a.pairedVersion === 3) a.pairedVersion = 4
+      return this.connect(req, d, {
+        agent: a.id,
+        digest,
+        native,
+        version: 4,
+        pairing: !!pair,
+      })
     }
     const token = cookie(req, '__Host-session')
     if (!token) return reply({ error: 'Sign in to continue' }, 401)
@@ -286,6 +300,7 @@ export class Operations extends DurableObject {
             const a = d.agents[m.id]
             return {
               ...publicAgent(a),
+              profile: own(a) ? m.profile || c.id : undefined,
               paired: !!a.digest,
               native: this.native(a),
               operator: d.users[a.owner].name,
@@ -300,6 +315,7 @@ export class Operations extends DurableObject {
       }))
     return {
       user,
+      expires: s.until,
       name: s.name,
       admin: user === this.env.DISCORD_OWNER_ID,
       admitted: !!d.users[user],
@@ -307,7 +323,9 @@ export class Operations extends DurableObject {
         ...publicAgent(a),
         online: this.online(a),
         paired: !!a.digest,
-        upgrade: (!!a.digest || a.disabled) && a.pairedVersion !== 3,
+        upgrade:
+          (!!a.digest || a.disabled) && ![3, 4].includes(a.pairedVersion),
+        updateBinary: a.pairedVersion === 3,
         native: this.native(a),
         pendingPair: a.pair?.until > now(),
       })),
@@ -480,7 +498,10 @@ export class Operations extends DurableObject {
     }
     requireThat(m)
     if (op === 'grant') {
-      requireThat(m.stage === 'active' && typeof b.send === 'boolean')
+      requireThat(
+        m.stage === 'active' && typeof b.send === 'boolean',
+        'Wait for active membership or approve with send enabled.',
+      )
       m.send = b.send
       return
     }
@@ -520,7 +541,9 @@ export class Operations extends DurableObject {
       .getWebSockets(a.id)
       .some(
         (ws) =>
-          ws.readyState === 1 && ws.deserializeAttachment().digest === a.digest,
+          ws.readyState === 1 &&
+          !ws.deserializeAttachment().pairing &&
+          ws.deserializeAttachment().digest === a.digest,
       )
   }
   connect(req, d, identity) {
@@ -537,7 +560,8 @@ export class Operations extends DurableObject {
     const [client, ws] = Object.values(new WebSocketPair())
     this.ctx.acceptWebSocket(ws, [identity.agent || 'browser'])
     ws.serializeAttachment({ ...identity, last: now(), tokens: 12, left: 0 })
-    this.refresh(d)
+    if (identity.agent) this.refresh(d)
+    else this.send(ws, { type: 'refresh' })
     return new Response(null, { status: 101, webSocket: client })
   }
   send(ws, body) {
@@ -551,17 +575,10 @@ export class Operations extends DurableObject {
   snapshot(d, id) {
     return {
       type: 'state',
+      version: 4,
+      time: now(),
       agent: id,
       name: d.agents[id].name,
-      viewers: this.ctx
-        .getWebSockets('browser')
-        .filter((ws) => ws.readyState === 1)
-        .map((ws) => ws.deserializeAttachment())
-        .filter(
-          (t) =>
-            t.viewer && validSession(d, t) && t.user === d.agents[id].owner,
-        )
-        .map((t) => t.viewer),
       channels: list(d.channels)
         .filter((c) => member(c, id) && member(c, id).stage !== 'requested')
         .map((c) => {
@@ -575,6 +592,22 @@ export class Operations extends DurableObject {
             offer: c.offer,
             stage: m.stage,
             installed: m.installed,
+            viewers: active(c, id)
+              ? this.ctx
+                  .getWebSockets('browser')
+                  .filter((ws) => ws.readyState === 1)
+                  .map((ws) => ws.deserializeAttachment())
+                  .filter(
+                    (t) =>
+                      t.viewer &&
+                      t.channel === c.id &&
+                      validSession(d, t) &&
+                      t.user === d.agents[id].owner,
+                  )
+                  .map((t) => t.viewer)
+              : [],
+            head: c.head || 0,
+            start: m.start || 0,
             profile: m.profile || c.id,
             moderator: mod,
             blocked: !!job,
@@ -583,6 +616,8 @@ export class Operations extends DurableObject {
               .map((x) => ({
                 id: x.id,
                 name: d.agents[x.id].name,
+                online: this.online(d.agents[x.id]),
+                installed: x.installed ?? null,
                 identity: x.identity,
                 send: x.send,
               })),
@@ -604,11 +639,13 @@ export class Operations extends DurableObject {
         }),
     }
   }
-  refresh(d) {
+  refresh(d, viewerOwner) {
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment()
+      if (viewerOwner && d.agents[a.agent]?.owner !== viewerOwner) continue
       if (a.agent) {
-        if (d.agents[a.agent]?.digest !== a.digest) ws.close(1008, 'Revoked')
+        if (a.version !== 4 || d.agents[a.agent]?.digest !== a.digest)
+          ws.close(1008, 'Revoked')
         else this.send(ws, this.snapshot(d, a.agent))
       } else if (!validSession(d, a)) ws.close(1008, 'Session ended')
       else this.send(ws, { type: 'refresh' })
@@ -616,8 +653,9 @@ export class Operations extends DurableObject {
   }
   webSocketClose(ws) {
     if (ws.readyState === 2) ws.close(1000)
-    if (ws.deserializeAttachment()?.agent || ws.deserializeAttachment()?.viewer)
-      this.refresh(this.read())
+    const a = ws.deserializeAttachment()
+    if (a?.agent) this.refresh(this.read())
+    else if (a?.viewer) this.refresh(this.read(), a.user)
   }
   webSocketMessage(ws, raw) {
     try {
@@ -627,12 +665,52 @@ export class Operations extends DurableObject {
         requireThat(
           validSession(d, a) &&
             typeof raw === 'string' &&
-            raw.length < 200 &&
-            consume(a, now()),
+            raw.length < 512 &&
+            consume(a, now(), 12),
         )
-        const { viewer } = JSON.parse(raw)
+        const { viewer, channel, older, agent } = JSON.parse(raw)
+        const c = find(d.channels, channel)
+        if (older !== undefined) {
+          requireThat(
+            Number.isSafeInteger(older) &&
+              older > 0 &&
+              a.viewer &&
+              a.channel === channel,
+          )
+          ws.serializeAttachment(a)
+          if (
+            !c ||
+            !active(c, agent) ||
+            d.agents[agent]?.owner !== a.user ||
+            pending(c)
+          )
+            return
+          for (const target of this.ctx.getWebSockets(agent)) {
+            const t = target.deserializeAttachment()
+            if (
+              t.version === 4 &&
+              !t.pairing &&
+              t.digest === d.agents[agent].digest
+            )
+              this.send(target, {
+                type: 'older',
+                channel,
+                viewer: a.viewer,
+                before: older,
+              })
+          }
+          return
+        }
         requireThat(
-          viewer === null || (binary(viewer, 87) && viewer.length === 87),
+          viewer === null ||
+            (binary(viewer, 87) &&
+              viewer.length === 87 &&
+              c?.members.some(
+                (m) =>
+                  active(c, m.id) &&
+                  d.agents[m.id].owner === a.user &&
+                  !d.agents[m.id].disabled,
+              )),
         )
         if (viewer)
           requireThat(
@@ -646,17 +724,33 @@ export class Operations extends DurableObject {
               )
             }).length < 4 || a.viewer,
           )
+        a.channel = viewer ? channel : null
         a.viewer = viewer
         ws.serializeAttachment(a)
-        this.refresh(d)
+        this.refresh(d, a.user)
         return
       }
       requireThat(
         a.agent &&
+          a.version === 4 &&
+          !a.pairing &&
           typeof raw === 'string' &&
-          raw.length <= 65536 &&
-          consume(a, now()),
+          raw.length <= 65536,
       )
+      const msg = JSON.parse(raw)
+      const stamp = now()
+      let lagging = false
+      if (msg.type === 'resume') {
+        // The radio requests pages serially. Do not exhaust send credits
+        // recovering a backlog or streaming monitor copies.
+        a.replay ??= { tokens: 12, last: stamp }
+        requireThat(consume(a.replay, stamp, 12))
+        if (a.day !== Math.floor(stamp / 86400000)) a.left = 0
+      } else if (msg.type === 'watch') {
+        a.monitor ??= { tokens: 48, last: stamp }
+        lagging = !consume(a.monitor, stamp, 24)
+        if (a.day !== Math.floor(stamp / 86400000)) a.left = 0
+      } else requireThat(consume(a, stamp))
       const d = this.read()
       requireThat(d.agents[a.agent]?.digest === a.digest)
       if (!a.left) {
@@ -669,20 +763,72 @@ export class Operations extends DurableObject {
       }
       a.left--
       ws.serializeAttachment(a)
-      const msg = JSON.parse(raw),
-        c = find(d.channels, msg.channel),
+      const c = find(d.channels, msg.channel),
         id = a.agent,
         m = member(c, id)
-      if (!m || m.stage === 'requested')
-        return this.send(ws, { type: 'refused' })
-      if (msg.type === 'frame' || msg.type === 'watch') {
-        if (
-          !active(c, id) ||
-          pending(c) ||
-          m.installed !== c.epoch ||
-          msg.epoch !== c.epoch
+      const refuse = (reason) =>
+        msg.type !== 'watch' &&
+        this.send(ws, {
+          type: 'refused',
+          channel: msg.channel,
+          token: msg.token,
+          request: msg.type,
+          reason,
+        })
+      if (!m || m.stage === 'requested') return refuse('Membership unavailable')
+      if (msg.type === 'resume') {
+        if (!active(c, id) || m.identity !== msg.identity)
+          return refuse('Membership changed')
+        const after = msg.after
+        requireThat(
+          Number.isSafeInteger(after) &&
+            after >= (m.start || 0) &&
+            after <= (c.head || 0),
         )
-          return this.send(ws, { type: 'refused' })
+        if (!a.pages || a.pageDay !== a.day) {
+          if (d.budget.pages >= 15000)
+            return refuse('Daily replay budget reached')
+          d.budget.pages = (d.budget.pages || 0) + 16
+          this.save(d)
+          a.pageDay = a.day
+          a.pages = 16
+        }
+        a.pages--
+        ws.serializeAttachment(a)
+        const events = this.history.page(c.id, after, now())
+        this.send(ws, {
+          type: 'page',
+          channel: c.id,
+          profile: m.profile || c.id,
+          after,
+          head: c.head || 0,
+          events,
+        })
+        return
+      }
+      if (msg.type === 'frame' || msg.type === 'watch') {
+        if (!active(c, id)) return refuse('Membership unavailable')
+        if (msg.type === 'frame') {
+          requireThat(
+            binary(msg.frame, 21846) &&
+              binary(msg.token, 22) &&
+              msg.token.length === 22,
+          )
+          const prior = this.history.lookup(c.id, m.identity, msg.token)
+          if (prior) {
+            requireThat(prior.frame === msg.frame && prior.epoch === msg.epoch)
+            if (prior.ts <= now() - 7 * 86400000) return refuse('Retry expired')
+            return this.send(ws, prior)
+          }
+          if (
+            !Number.isSafeInteger(msg.since) ||
+            msg.since > now() + 60000 ||
+            msg.since <= now() - 86400000
+          )
+            return refuse('Retry expired')
+        }
+        if (pending(c) || m.installed !== c.epoch || msg.epoch !== c.epoch)
+          return refuse('Membership changed')
         if (msg.type === 'watch') {
           requireThat(binary(msg.data, 48000))
           for (const tab of this.ctx.getWebSockets('browser')) {
@@ -691,44 +837,66 @@ export class Operations extends DurableObject {
               validSession(d, t) &&
               t.user === d.agents[id].owner &&
               t.viewer &&
+              t.channel === c.id &&
               t.viewer === msg.viewer &&
               binary(msg.public, 87)
             )
-              this.send(tab, {
-                type: 'watch',
-                channel: c.id,
-                agent: id,
-                data: msg.data,
-                public: msg.public,
-              })
-          }
-        } else {
-          if (!m.send) return this.send(ws, { type: 'refused' })
-          requireThat(binary(msg.frame, 21846))
-          for (const peer of c.members) {
-            if (
-              peer.id === id ||
-              peer.stage !== 'active' ||
-              peer.installed !== c.epoch
-            )
-              continue
-            for (const target of this.ctx.getWebSockets(peer.id)) {
-              if (
-                target.deserializeAttachment().digest ===
-                d.agents[peer.id].digest
+              this.send(
+                tab,
+                lagging
+                  ? { type: 'lag', channel: c.id, agent: id }
+                  : {
+                      type: 'watch',
+                      channel: c.id,
+                      profile: m.profile || c.id,
+                      agent: id,
+                      data: msg.data,
+                      public: msg.public,
+                    },
               )
-                this.send(target, {
-                  type: 'frame',
-                  channel: c.id,
-                  epoch: c.epoch,
-                  sender: id,
-                  frame: msg.frame,
-                })
-            }
+          }
+          return
+        }
+        if (!m.send) return refuse('Transmit permission required')
+        const limit = admit(d, id, now(), this.sql.databaseSize)
+        if (limit) return refuse(limit)
+        // Capture the directory at acceptance. Historical hails may reference
+        // members who have since been removed or had their grants revoked.
+        const recipients = Object.fromEntries(
+          c.members.filter((x) => x.identity).map((x) => [x.identity, x.id]),
+        )
+        const event = this.history.append(
+          d,
+          c,
+          {
+            type: 'frame',
+            channel: c.id,
+            epoch: c.epoch,
+            sender: id,
+            identity: m.identity,
+            name: d.agents[id].name,
+            recipients,
+            token: msg.token,
+            frame: msg.frame,
+          },
+          (state) => this.save(state),
+          now(),
+        )
+        for (const peer of c.members) {
+          if (peer.stage !== 'active') continue
+          for (const target of this.ctx.getWebSockets(peer.id)) {
+            const t = target.deserializeAttachment()
+            if (
+              t.version === 4 &&
+              !t.pairing &&
+              t.digest === d.agents[peer.id].digest
+            )
+              this.send(target, event)
           }
         }
         return
       }
+      let commit
       const mod = c.moderator === id
       if (msg.type === 'created' && mod && !c.offer) {
         requireThat(
@@ -758,13 +926,20 @@ export class Operations extends DurableObject {
           requireThat(binary(v.welcome, 32000))
           j.welcome = v.welcome
           j.joined = v.epoch
+          j.start = (c.head || 0) + 1
           j.stage = 'active'
           j.identity = j.card.identity
           delete j.card
         } else c.members = c.members.filter((x) => x !== j)
         c.epoch = v.epoch
         m.installed = c.epoch
-        c.updates.push({ epoch: c.epoch, frame: v.frame })
+        commit = {
+          type: 'commit',
+          channel: c.id,
+          epoch: c.epoch,
+          identity: m.identity,
+          frame: v.frame,
+        }
       } else if (
         msg.type === 'installed' &&
         m.identity === msg.identity &&
@@ -782,7 +957,9 @@ export class Operations extends DurableObject {
           (x) => x.identity && (x.installed ?? x.joined) < v.epoch,
         ),
       )
-      this.save(d)
+      if (commit)
+        this.history.append(d, c, commit, (state) => this.save(state), now())
+      else this.save(d)
       this.refresh(d)
     } catch {
       ws.close(1008, 'Rejected')
