@@ -8,6 +8,17 @@ import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import WebSocket from 'ws'
 import { chrome } from './console.mjs'
+// The fixture substitutes identity and recovery behavior but loads the
+// same Worker assets under the same runtime settings.
+const production = JSON.parse(readFileSync('wrangler.jsonc', 'utf8'))
+const fixtureConfig = JSON.parse(readFileSync('tests/fixture.jsonc', 'utf8'))
+for (const key of ['compatibility_date', 'compatibility_flags', 'rules'])
+  assert.deepEqual(
+    fixtureConfig[key],
+    production[key],
+    'Fixture differs on ' + key,
+  )
+
 const temp = mkdtempSync(tmpdir() + '/sc-ops-')
 let browser, engine, desktop, mobile, guestTab, rig
 try {
@@ -51,9 +62,25 @@ try {
   const channel = await owner('create', { agent: a.id, name: 'Survey' })
   const guest = await login('303'),
     ticket = await owner('invite', { channel })
+  // Redemption can admit an operator and create a character in one change.
+  // A rejected name must leave both views and the one-use link intact.
+  const beforeGuest = await guest()
+  const beforeOwner = await owner()
+  await guest('redeem', { link: ticket, name: 'Sable Voss' }, true)
+  assert.deepEqual(await guest(), beforeGuest)
+  assert.deepEqual(await owner(), beforeOwner)
+  assert.equal((await guest('preview', { link: ticket })).channel, channel)
   const first = await guest('redeem', { link: ticket, name: 'New Pilot' })
   assert.equal((await guest()).admitted, true)
+  await guest('preview', { link: ticket }, true)
+  await owner('approve', { channel, agent: first }, true)
+  assert.deepEqual((await guest()).requests, [
+    { channel: 'Survey', agent: first },
+  ])
   await owner('kick', { channel, agent: first })
+  console.log(
+    'PASS failed redemption and approval preserve directory and invitation',
+  )
   // Simulate an existing 0.2 moderator with its original profile tree.
   const legacyRoot = temp + '/legacy'
   mkdirSync(legacyRoot, { mode: 0o700 })
@@ -106,6 +133,13 @@ try {
     await owner('approve', { agent, channel })
   }
   await admit(peer, b.id)
+  const peerMembership = async () =>
+    (await peer()).channels
+      .find((c) => c.id === channel)
+      ?.members.find((m) => m.id === b.id)
+  const originalMembership = await peerMembership()
+  assert.equal(originalMembership.send, false)
+  assert.ok(originalMembership.profile)
   const two = radio(b)
   await two.ready(1)
   await one.ready(1)
@@ -338,7 +372,12 @@ try {
   await until(
     () => resumed.events.filter((e) => e.event === 'accepted').length === 2,
   )
-  await owner('grant', { channel, agent: b.id, send: false })
+  if (engine) {
+    await desktop.delayedRevocation(b.id)
+    const roster = (await owner()).channels.find((c) => c.id === channel)
+    assert.equal(roster.members.find((m) => m.id === b.id).send, false)
+    assert.equal(roster.members.find((m) => m.id === a.id).send, true)
+  } else await owner('grant', { channel, agent: b.id, send: false })
   await until(
     () =>
       resumed.events.findLast((x) => x.event === 'ready')?.channels[0]?.send ===
@@ -373,7 +412,15 @@ try {
       '!document.querySelector("#feed")',
       'cleared after removal',
     )
+    await guestTab.expiredRegistration()
     await desktop.counts(6)
+    await desktop.click('[data-op=unban]')
+    await desktop.wait(
+      'document.querySelector("dialog h2")?.textContent.includes("Kael Renn")',
+      'banned character in confirmation',
+    )
+    await desktop.click('dialog [data-op=cancel]')
+    console.log('PASS expired registration and unban confirmation')
     for (let i = 0; i < 4; i++) {
       one.send({ channel, text: 'Z'.repeat(8100) + i })
       await until(
@@ -391,11 +438,10 @@ try {
   }
   assert.equal((await peer()).channels.length, 0)
   await peer('rename', { agent: b.id, name: 'Changed' })
-  await peer(
-    'redeem',
-    { agent: b.id, link: await owner('invite', { channel }) },
-    true,
-  )
+  const reentry = await owner('invite', { channel })
+  await peer('redeem', { agent: b.id, link: reentry }, true)
+  assert.equal((await peer('preview', { link: reentry })).channel, channel)
+  console.log('Expect a disconnect when the operator disables the radio')
   const done = once(resumed.p, 'close')
   await peer('disable', { agent: b.id })
   assert.equal((await done)[0], 1)
@@ -415,6 +461,7 @@ try {
   await until(
     () => reset.events.filter((x) => x.event === 'declined').length === 2,
   )
+  console.log('Expect a disconnect when the fixture drops the acknowledgement')
   const dropped = once(reset.p, 'close')
   reset.send({ channel: other, text: 'lost acknowledgement' })
   assert.equal((await dropped)[0], 1)
@@ -441,6 +488,39 @@ try {
       'document.querySelector("#coverage")?.textContent.includes("Offline")',
       'offline status',
     )
+  if (engine) {
+    await desktop.delayedRegistration()
+    await desktop.delayedPairing(a.id)
+    assert.equal(
+      (await owner()).agents.find((x) => x.id === a.id).pendingPair,
+      true,
+    )
+    await owner('cancelPair', { agent: a.id })
+    console.log(
+      'PASS delayed grant, registration and pairing respect newer dialogs',
+    )
+  }
+  await owner('unban', { channel, agent: b.id })
+  await peer('redeem', { agent: b.id, link: reentry }, true) // still disabled
+  await pair(b.id, await peer('pair', { agent: b.id }))
+  await peer('redeem', { agent: b.id, link: reentry })
+  await peer('approve', { channel, agent: b.id, send: true }, true)
+  await owner('approve', { channel, agent: b.id, send: true })
+  const newMembership = await peerMembership()
+  assert.equal(newMembership.send, true)
+  assert.ok(newMembership.profile)
+  assert.notEqual(newMembership.profile, originalMembership.profile)
+  const host = radio(a)
+  const rejoined = radio(b)
+  await host.ready(4)
+  await rejoined.ready(4)
+  const history = await query(rejoined, 'history', { channel })
+  assert.deepEqual(history.items, [])
+  await rejoined.stop()
+  await host.stop()
+  console.log(
+    'PASS unban and readmission with a fresh profile and empty history',
+  )
   await owner('logout')
   if (engine) {
     for (const t of [desktop, mobile])

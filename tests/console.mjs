@@ -180,10 +180,103 @@ export function chrome(executable, temp, origin) {
       } else await call('Page.navigate', { url: origin + '/app' })
       await click('nav [data-id="' + channel + '"]')
       await wait('document.querySelector("#coverage.live")', 'live status')
+      // Hold a real response after the gateway has handled the action.
+      // The page can still receive socket notifications while it waits.
+      const hold = async (op) => {
+        await evaluate(`(() => {
+          const original = window.fetch
+          window.fetch = async (url, options) => {
+            const response = original(url, options)
+            if (url !== '/api' || !options?.body ||
+                JSON.parse(options.body).op !== ${JSON.stringify(op)}) return response
+            window.fetch = original
+            const result = await response
+            await new Promise(resolve => window.releaseAction = resolve)
+            return result
+          }
+        })()`)
+      }
+      const submitAndDismiss = async () => {
+        await evaluate(`(() => {
+          const form = document.querySelector('dialog form')
+          const submit = form.onsubmit
+          window.actionDone = false
+          form.onsubmit = async e => {
+            await submit(e)
+            window.actionDone = true
+          }
+          form.requestSubmit()
+        })()`)
+        await wait('window.releaseAction', 'held action')
+        await click('dialog [data-op=cancel]')
+        await click('nav [data-id=overview]')
+        await click('nav [data-op=create]')
+        await evaluate('window.releaseAction(); delete window.releaseAction')
+        await wait('window.actionDone', 'settled action')
+        assert.equal(
+          await evaluate('sessionStorage.getItem("view")'),
+          'overview',
+        )
+        assert.equal(
+          await evaluate(
+            'document.querySelector("dialog[open] h2")?.textContent',
+          ),
+          'Create private channel',
+        )
+        assert.equal(
+          await evaluate('!!document.querySelector("dialog input[readonly]")'),
+          false,
+        )
+        await click('dialog [data-op=cancel]')
+        await click('nav [data-id="' + channel + '"]')
+      }
       return {
         wait,
         click,
         counts,
+        async delayedRegistration() {
+          await hold('register')
+          await click('nav [data-op=register]')
+          await evaluate(
+            `document.querySelector('dialog input[name=name]').value = 'Aspen'`,
+          )
+          await submitAndDismiss()
+          await wait(
+            'document.querySelector("nav").textContent.includes("Aspen")',
+            'registered character in directory',
+          )
+        },
+        async delayedRevocation(agent) {
+          const member = '[data-member="' + agent + '"]'
+          await click(member + ' summary')
+          await click(member + ' [data-op=grant]')
+          await hold('grant')
+          await submitAndDismiss()
+        },
+        async delayedPairing(agent) {
+          await click('nav [data-id="' + agent + '"]')
+          await click('[data-op=pair]')
+          await hold('pair')
+          await submitAndDismiss()
+        },
+        async expiredRegistration() {
+          await click('nav [data-op=register]')
+          await evaluate(
+            `document.querySelector('dialog input[name=name]').value = 'Aspen'`,
+          )
+          const view = await evaluate('sessionStorage.getItem("view")')
+          await call('Network.deleteCookies', {
+            name: '__Host-session',
+            url: origin + '/',
+          })
+          await click('dialog button.primary')
+          await wait(
+            'document.querySelector("a[href*=login]")',
+            'expired session',
+          )
+          await wait('!document.querySelector("dialog[open]")', 'closed form')
+          assert.equal(await evaluate('sessionStorage.getItem("view")'), view)
+        },
         async search(text, expected) {
           await evaluate(
             'document.querySelector("#find").value=' +

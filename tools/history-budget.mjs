@@ -1,5 +1,7 @@
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import assert from 'node:assert/strict'
+import { managedWorker } from './miniflare.mjs'
+
 const daily = Number(process.argv[2] || 2000)
 const size = Number(process.argv[3] || 2048)
 assert.ok(
@@ -16,13 +18,7 @@ const mf = new Miniflare(
     workers: [
       {
         name: 'usage',
-        modules: [
-          'tests/usage-worker.js',
-          'relay/operations.js',
-          'relay/history.js',
-          'relay/limits.js',
-        ].map((path) => ({ type: 'ESModule', path })),
-        compatibilityDate: '2026-12-01',
+        ...managedWorker('tests/usage-worker.js'),
         durableObjects: { TEST: { className: 'Usage', useSQLite: true } },
       },
     ],

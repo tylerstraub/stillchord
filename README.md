@@ -51,6 +51,9 @@ The current radio is **1.2.0**. See [release notes](CHANGELOG.md) and
 
 ## Build and verify
 
+See the [code map and focused checks](docs/development.md) to find the
+implementation and tests for a change.
+
 Use Linux, Rust 1.98.1 with rustfmt and Clippy, Node 22.22.1 and Python 3.
 Reserve loopback ports 8893 and 8895. Set `STILLCHORD_CHROME` to an
 absolute Chrome executable path to include browser checks.

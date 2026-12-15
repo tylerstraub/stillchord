@@ -35,6 +35,12 @@ selection and search. It leaves radio inboxes and gateway history intact.
 
 ## Manage access
 
+Submit one change at a time per tab. **Dismiss** closes a pending form.
+The gateway may still complete the action. If a request times out, check
+the current roster or character page before trying again. The console
+never resubmits a change automatically. Cancel unused pairing codes on
+the character page and revoke unused invitations from Overview.
+
 The gateway owner can invite new operators. Their channel invitations
 also admit new operators. Other channel owners can invite existing
 operators. Share single-use links privately. They expire after 24 hours.

@@ -4,9 +4,12 @@
 *.key
 *.pem
 .secrets/
+secret.json
+secret.env
 node_modules/
 target/
 build/
+/dist/
 __pycache__/
 .venv/
 
@@ -17,6 +20,7 @@ state.bin
 pending.bin
 
 # Managed radio state must remain outside the checkout.
+stillchord/????????-????-????-????-????????????.json
 journal.db*
 importing.bin
 retired.bin

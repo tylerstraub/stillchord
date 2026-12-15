@@ -1,6 +1,9 @@
 // Commands only navigate and inspect. Keep changes to access and credentials
 // in their own explicit, permission-aware forms.
 function commands() {
+  interaction++
+  delete form.dataset.agent
+  form.onsubmit = null
   const items = [
     ['Overview / Access', 'tab', 'overview'],
     ...state.channels.map((c) => ['Channel / ' + c.name, 'tab', c.id]),

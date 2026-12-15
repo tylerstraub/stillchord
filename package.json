@@ -6,7 +6,10 @@
     "test": "node tests/pilot.mjs",
     "lab": "cargo build --offline --locked && node tools/lab.mjs start",
     "dev": "wrangler dev --local --ip 127.0.0.1",
-    "verify": "cargo fmt --check && cargo clippy --locked -- -D warnings && cargo test --locked && cargo build --locked && node tests/release.mjs && python3 tests/profiles.py && npm test && node tests/history.mjs && node tools/history-budget.mjs 40 16384 && node tests/operations.mjs && node tests/lab.mjs --full && wrangler deploy --dry-run"
+    "verify": "npm run verify:radio && npm run verify:gateway",
+    "verify:radio": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked && cargo build --locked && node tests/release.mjs && python3 tests/profiles.py",
+    "verify:history": "node tests/history.mjs && node tools/history-budget.mjs 40 16384",
+    "verify:gateway": "node tests/session.mjs && node tests/membership.mjs && node tests/refresh.mjs && npm test && npm run verify:history && node tests/operations.mjs && node tests/lab.mjs --full && wrangler deploy --dry-run"
   },
   "devDependencies": {
     "miniflare": "5.20261208.1",

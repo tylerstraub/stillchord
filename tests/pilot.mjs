@@ -28,6 +28,7 @@ function cli(user,cmd,input={}) {
 async function start() {
   if(live) return
   worker=spawn('./node_modules/.bin/wrangler',['dev','--local','--ip','127.0.0.1','--port','8893',
+    '--persist-to',temp+'/state',
     '--var','ACCESS_HASH:'+digest],{stdio:['ignore','ignore','inherit'],env:{...process.env,WRANGLER_SEND_METRICS:'false',WRANGLER_HIDE_BANNER:'true'}})
   for(let i=0;i<90;i++) {
     await pause(150)

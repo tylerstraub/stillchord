@@ -11,7 +11,8 @@ give forks a distinct identity.
 Follow [Build and verify](README.md#build-and-verify), then use the
 [loopback lab](docs/local.md) for managed trials. Never deploy the
 fixture or synthetic storage Workers. For standalone v1, generate a
-disposable credential outside Git and start the local relay.
+disposable credential outside Git with Python 3.9 or newer and start
+the local relay.
 
     umask 077
     keys="$HOME/my-community-radio"

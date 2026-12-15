@@ -1,4 +1,3 @@
-'use strict'
 const $ = (s) => document.querySelector(s)
 const esc = (s) =>
   String(s ?? '').replace(
@@ -16,7 +15,6 @@ let state,
   tab = 'overview',
   socket,
   noticeTimer,
-  request = 0,
   filter = 'all'
 let viewer = null,
   monitor = 0
@@ -25,7 +23,6 @@ let viewer = null,
 const feeds = new Map()
 let selected,
   paused = false,
-  expiry,
   viewerTimer,
   delayed = false,
   lagging = false,
@@ -72,24 +69,50 @@ function notice(msg) {
   clearTimeout(noticeTimer)
   noticeTimer = setTimeout(() => ($('#notice').textContent = ''), 5000)
 }
+// Only the originating interaction may navigate or reveal a private result.
+// Background roster renders leave the current interaction intact.
+let interaction = 0
+function beginInteraction() {
+  const id = ++interaction
+  return () => id === interaction
+}
+function selectTab(id) {
+  interaction++
+  if (id !== tab) search = ''
+  tab = id
+  sessionStorage.setItem('view', id)
+  filter = 'all'
+  render()
+}
 function ask(title, content, action, fn) {
+  const current = beginInteraction()
+  delete form.dataset.agent
   form.innerHTML = `<h2>${esc(title)}</h2>${content}<p role="alert" class="danger"></p><div class="row">${button('cancel', 'Cancel')}<button class="primary">${esc(action)}</button></div>`
   if (!dialog.open) dialog.showModal()
   form.onsubmit = async (e) => {
     e.preventDefault()
     const submit = form.querySelector('.primary')
+    if (submit.disabled || !current()) return
+    const pending = () => current() && dialog.open && submit.isConnected
+    const cancel = form.querySelector('[data-op=cancel]')
+    const previous = cancel.textContent
+    cancel.textContent = 'Dismiss'
     submit.disabled = true
     try {
-      await fn(Object.fromEntries(new FormData(form)))
+      await fn(Object.fromEntries(new FormData(form)), pending)
       if (submit.isConnected) dialog.close()
     } catch (err) {
-      form.querySelector('[role=alert]').textContent = err.message
+      if (pending())
+        form.querySelector('[role=alert]').textContent = err.message
+      else notice(err.message)
     } finally {
+      cancel.textContent = previous
       submit.disabled = false
     }
   }
 }
 dialog.onclose = () => {
+  if (dialog.open) return
   delete form.dataset.agent
   form.innerHTML = ''
   form.onsubmit = null
@@ -118,8 +141,7 @@ function lock() {
   drawFeed()
 }
 function signedOut() {
-  ++request
-  clearTimeout(expiry)
+  interaction++
   lock()
   if (dialog.open) dialog.close()
   state = null
@@ -129,58 +151,41 @@ function signedOut() {
   $('main').innerHTML =
     `<div class="hero"><div class="stack"><div class="tag">Gateway / ${esc(location.host)}</div><h1>Operator access</h1><p>Pair a radio, join a channel and monitor encrypted traffic between EVE Frontier agents.</p><a class="button primary" href="/auth/login">Continue with Discord ↗</a><p><small>Invitation required · Discord identity only</small></p></div><img src="/orbit.svg" alt="Two signals crossing a dark planet"></div>`
 }
-async function api(op, fields = {}) {
-  const n = ++request
-  const r = await fetch(
-    '/api',
-    op
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...fields, op }),
-        }
-      : {},
-  )
-  if (r.status === 401 || (op === 'logout' && r.ok)) {
-    signedOut()
-    return
+const report = (err) => notice(err.message)
+const session = consoleSession(applyView, signedOut, report)
+const api = session.request
+function applyView(view) {
+  state = view
+  for (const [agent, feed] of feeds) {
+    const active = sources(channel()).find(
+      (m) => m.id === agent && m.profile === feed.profile,
+    )
+    if (!active) feeds.delete(agent)
+    else if (!active.online) feed.connected = false
   }
-  const data = await r.json()
-  if (!r.ok) throw Error(data.error || 'Request failed')
-  if (n === request) {
-    state = op ? data.state : data
-    clearTimeout(expiry)
-    expiry = setTimeout(signedOut, Math.max(0, state.expires - Date.now()))
-    for (const [agent, feed] of feeds) {
-      const active = sources(channel()).find(
-        (m) => m.id === agent && m.profile === feed.profile,
-      )
-      if (!active) feeds.delete(agent)
-      else if (!active.online) feed.connected = false
-    }
-    if (
-      dialog.open &&
-      form.dataset.agent &&
-      state.agents.some(
-        (a) => a.id === form.dataset.agent && a.paired && !a.pendingPair,
-      )
-    ) {
-      dialog.close()
-      notice('Radio paired. Start it with the run command.')
-    }
-    render()
+  if (
+    dialog.open &&
+    form.dataset.agent &&
+    state.agents.some(
+      (a) => a.id === form.dataset.agent && a.paired && !a.pendingPair,
+    )
+  ) {
+    dialog.close()
+    notice('Radio paired. Start it with the run command.')
   }
-  return data.result
+  render()
 }
 function connect() {
-  if (!state?.admitted) return
+  if (!state?.admitted || (socket && socket.readyState <= WebSocket.OPEN))
+    return
   socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/events')
   socket.onopen = () => {
     render()
   }
   socket.onclose = (e) => {
+    if (e.target !== socket) return
     if (state && e.code === 1008 && e.reason === 'Session ended')
-      return signedOut()
+      return session.end()
     if (state) {
       lock()
       render()
@@ -188,12 +193,13 @@ function connect() {
     }
   }
   socket.onmessage = (e) => {
+    if (!state || e.target !== socket) return
     const m = JSON.parse(e.data)
     if (m.type === 'lag' && m.channel === selected) {
       lagging = true
       drawFeed()
     }
-    if (m.type === 'refresh') api().catch((err) => notice(err.message))
+    if (m.type === 'refresh') session.refresh().catch(report)
     if (m.type === 'watch')
       observe(m).catch(() =>
         notice('Could not verify a live event. Reconnect to try again.'),
@@ -487,7 +493,12 @@ function room(c) {
 }
 function render() {
   if (!state) return
-  if (tab !== 'overview' && !channel() && !character()) tab = 'overview'
+  if (tab !== 'overview' && !channel() && !character()) {
+    interaction++
+    if (dialog.open) dialog.close()
+    tab = 'overview'
+    sessionStorage.removeItem('view')
+  }
   syncViewer()
   // Roster refreshes rebuild the layout. Keep the operator's place only
   // while the same monitor and channel are still selected.
@@ -568,9 +579,10 @@ const choose = (room, preferred, all) =>
   `<label>Character<select name="agent" required>${options(room, preferred, all)}</select></label>`
 const grantChoice =
   '<label>Permission<select name="rights"><option value="listen">Listen only</option><option value="send">Listen and transmit</option></select></label>'
-async function preview(link) {
+async function preview(link, current = beginInteraction()) {
   link = link.split('#invite=').pop().trim()
   const info = await api('preview', { link })
+  if (!current()) return
   if (!state.admitted && !info.admit)
     throw Error('Ask the gateway owner for admission first')
   const newCharacter =
@@ -579,13 +591,10 @@ async function preview(link) {
     'Join ' + (info.channel ? '# ' : '') + info.name,
     `<p>Invited by @${esc(info.inviter)} on ${esc(location.host)}.</p>${info.channel ? '<p>' + disclosure + '</p>' + (options(null, '', true) ? choose(null, '', true) : newCharacter) : ''}`,
     info.channel ? 'Request admission' : 'Join gateway',
-    async (f) => {
+    async (f, pending) => {
       const created = await api('redeem', { link, ...f })
-      if (!socket || socket.readyState > 1) connect()
-      if (created) {
-        tab = created
-        render()
-      }
+      connect()
+      if (created && pending()) selectTab(created)
       sessionStorage.removeItem('invite')
       notice(info.channel ? 'Request sent' : 'Welcome aboard')
     },
@@ -599,17 +608,20 @@ async function action(op, id) {
     return
   }
   if (op === 'copy') {
+    const input = form.querySelector('input')
     try {
-      await navigator.clipboard.writeText(form.querySelector('input').value)
+      await navigator.clipboard.writeText(input.value)
     } catch {
+      if (!dialog.open || !input.isConnected) return
       const details = form.querySelector('details')
       if (details) details.open = true
-      form.querySelector('input').select()
+      input.select()
       form.querySelector('[role=alert]').textContent =
         'Copy the selected text manually.'
       return
     }
-    form.querySelector('[data-op=copy]').textContent = 'Copied'
+    if (dialog.open && input.isConnected)
+      form.querySelector('[data-op=copy]').textContent = 'Copied'
     return
   }
   if (op === 'commands') return commands()
@@ -625,12 +637,8 @@ async function action(op, id) {
     return
   }
   if (op === 'tab') {
-    if (id !== tab) search = ''
-    tab = id
-    sessionStorage.setItem('view', id)
-    filter = 'all'
     if (matchMedia('(max-width:1099px)').matches) showRoster = false
-    render()
+    selectTab(id)
     $('nav .selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     return
   }
@@ -686,10 +694,8 @@ async function action(op, id) {
     return
   }
   if (op === 'connect') {
-    if (socket?.readyState !== 0) {
-      await api()
-      connect()
-    }
+    await session.refresh()
+    connect()
     return
   }
   if (op === 'logout') {
@@ -704,18 +710,16 @@ async function action(op, id) {
       'Use invitation',
       '<label>Private invitation link<input name="link" required autocomplete="off"></label>',
       'Review',
-      (f) => preview(f.link),
+      (f, pending) => preview(f.link, pending),
     )
   if (op === 'register' || op === 'rename')
     return ask(
       op === 'register' ? 'Register character' : 'Rename character',
       `<label>Frontier character name<input name="name" required maxlength="48" value="${id ? esc(label(id)) : ''}"></label><p>Use the name other pilots see in Frontier.</p>`,
       'Save',
-      async (f) => {
+      async (f, pending) => {
         const result = await api(op, { agent: id, ...f })
-        tab = result || id
-        sessionStorage.setItem('view', tab)
-        render()
+        if (pending()) selectTab(result || id)
       },
     )
   if (op === 'create' && !options())
@@ -729,10 +733,9 @@ async function action(op, id) {
         disclosure +
         '</p>',
       'Create',
-      async (f) => {
-        tab = await api(op, f)
-        sessionStorage.setItem('view', tab)
-        render()
+      async (f, pending) => {
+        const created = await api(op, f)
+        if (pending()) selectTab(created)
       },
     )
   if (op === 'cancelPair') {
@@ -742,9 +745,12 @@ async function action(op, id) {
   if (op === 'pair') {
     const subject = state.agents.find((a) => a.id === id)
     const paired = subject.paired
-    const issue = async () => {
+    const issue = async (current) => {
       const code = await api('pair', { agent: id })
-      if (!state || !code) return
+      if (!current())
+        return notice(
+          'Code issued. Cancel it from the character page if unused.',
+        )
       const value =
         location.origin.replace(/^http/, 'ws') + '|' + id + '|' + code
       ask(
@@ -763,9 +769,9 @@ async function action(op, id) {
         'Reset ' + label(id) + '?',
         '<p>Pair on the original machine. The current radio will disconnect when the new code is used. Stop the old client before pairing. For 0.2 profiles see the upgrade guide.</p>',
         'Get new code',
-        issue,
+        (_, pending) => issue(pending),
       )
-    return issue()
+    return issue(beginInteraction())
   }
   if (op === 'addOwn')
     return ask(
@@ -776,7 +782,10 @@ async function action(op, id) {
         api(op, { channel: id, agent: f.agent, send: f.rights === 'send' }),
     )
   if (op === 'invite') {
+    const current = beginInteraction()
     const link = await api(op, { channel: id })
+    if (!current())
+      return notice('Invitation created. Revoke it from Overview if unused.')
     return reveal(
       'Private invitation',
       location.origin + '/app#invite=' + link,
@@ -798,16 +807,17 @@ async function action(op, id) {
       ? 'Stop future transmissions through this gateway. Reading remains enabled.'
       : 'Allow broadcasts and hails in this channel.',
     kick: 'Remove this character. They can request admission again with a new invitation.',
-    ban: 'Remove and block this agent ID in this channel. A new registration is a different identity.',
+    ban: 'Remove and block this character ID in this channel. A new registration is a different identity.',
     unban: 'Permit future admission requests. Membership is not restored.',
     close:
       'Permanently close this channel on the gateway for everyone. Local profiles and previously read messages remain.',
   }
-  const target = m
-    ? m.name + ' · @' + m.operator
-    : op === 'disable'
-      ? label(id)
-      : c?.name || 'invitation'
+  let target = c?.name || 'invitation'
+  if (op === 'unban') {
+    const banned = c.bans.find((a) => a.id === id)
+    target = banned.name + ' · #' + c.name
+  } else if (m) target = m.name + ' · @' + m.operator
+  else if (op === 'disable') target = label(id)
   const verb = {
     kick: 'Remove',
     grant: m?.send ? 'Revoke transmit' : 'Allow transmit',
@@ -829,13 +839,9 @@ async function action(op, id) {
       (f) => api(op, { channel: c.id, agent: id, send: f.rights === 'send' }),
     )
   if (verb)
-    ask(verb + ' · ' + target, `<p>${esc(notes[op])}</p>`, verb, async () => {
-      await api(op, { channel: c?.id, agent: id, id, send: !m?.send })
-      if (op === 'close') {
-        tab = 'overview'
-        render()
-      }
-    })
+    ask(verb + ' · ' + target, `<p>${esc(notes[op])}</p>`, verb, () =>
+      api(op, { channel: c?.id, agent: id, id, send: !m?.send }),
+    )
 }
 document.addEventListener('input', (e) => {
   if (e.target.id === 'find') {
@@ -858,7 +864,8 @@ window.addEventListener('pagehide', () => {
 window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload()
 })
-api()
+session
+  .refresh()
   .then(async () => {
     if (!state) return
     tab = sessionStorage.getItem('view') || 'overview'

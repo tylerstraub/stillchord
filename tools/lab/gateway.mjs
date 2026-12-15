@@ -1,9 +1,9 @@
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { randomBytes, createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
+import { config, managedWorker } from '../miniflare.mjs'
 
 function gateway(root) {
-  const config = JSON.parse(readFileSync('wrangler.jsonc'))
   const key = randomBytes(32).toString('base64url')
   writeFileSync(root + '/access.key', key, { flag: 'wx', mode: 0o600 })
   const sqlite = config.migrations.flatMap((m) => m.new_sqlite_classes)
@@ -16,16 +16,11 @@ function gateway(root) {
       workers: [
         {
           name: 'lab',
-          compatibilityDate: config.compatibility_date,
-          compatibilityFlags: config.compatibility_flags,
-          modules: [
-            'tools/lab/worker.js',
+          ...managedWorker('tools/lab/worker.js', [
             config.main,
-            'relay/operations.js',
-            'relay/history.js',
-            'relay/limits.js',
             'relay/index.html',
             'relay/console.html',
+            'relay/session.txt',
             'relay/console.txt',
             'relay/traffic.txt',
             'relay/commands.txt',
@@ -38,14 +33,7 @@ function gateway(root) {
             'relay/maskable-512.png',
             'relay/apple-180.png',
             'start.md',
-          ].map((path) => ({
-            path,
-            type: path.endsWith('.js')
-              ? 'ESModule'
-              : path.endsWith('.png')
-                ? 'Data'
-                : 'Text',
-          })),
+          ]),
           durableObjects: Object.fromEntries(
             config.durable_objects.bindings.map(({ name, class_name }) => [
               name,

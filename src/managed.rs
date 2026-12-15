@@ -2,15 +2,11 @@
 // routing. MLS and ephemeral browser encryption stay on the endpoints.
 mod delivery;
 mod inbox;
+mod membership;
 mod monitor;
 use super::*;
-use aes_gcm::{
-    aead::{Aead, OsRng, Payload},
-    Aes256Gcm, KeyInit,
-};
 use futures_util::{SinkExt, StreamExt};
 use journal::Journal;
-use p256::{ecdh::EphemeralSecret, PublicKey};
 use radio::{emit, Socket};
 use std::{collections::HashSet, time::Instant};
 use std::{
@@ -118,6 +114,25 @@ fn select(root: &Path, args: &[String]) -> Result<Value> {
     ensure!(found.len()==1,"Choose one character by name or ID. Use 'list' to see paired characters or 'pair' to connect one.");
     Ok(found.remove(0))
 }
+
+fn pairing_path(root: &Path, id: &str, host: &str, legacy: Option<&Path>) -> Result<PathBuf> {
+    let file = root.join(format!("{id}.json"));
+    if file.try_exists()? {
+        let profile = read(&file)?;
+        ensure!(
+            profile["origin"] == host,
+            "A different gateway already owns this profile"
+        );
+        if legacy.is_none() {
+            return Ok(PathBuf::from(field(&profile, "root")?));
+        }
+    }
+    match legacy {
+        Some(path) => fs::canonicalize(path).context("Existing 0.2 profile directory missing"),
+        None => Ok(root.join(id)),
+    }
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     ensure!(args.len() <= 3, "Quote names with spaces. See --help.");
     let base = env::var_os("XDG_STATE_HOME")
@@ -148,20 +163,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 && code.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'),
             "Copy a new connection code from Operations."
         );
-        let existing = root.join(format!("{id}.json"));
-        if existing.exists() {
-            ensure!(
-                read(&existing)?["origin"] == host,
-                "A different gateway already owns this profile"
-            );
-        }
-        let path = if let Some(p) = args.get(2) {
-            fs::canonicalize(p).context("Existing 0.2 profile directory missing")?
-        } else if root.join(format!("{id}.json")).exists() {
-            PathBuf::from(field(&read(&root.join(format!("{id}.json")))?, "root")?)
-        } else {
-            root.join(id)
-        };
+        let path = pairing_path(&root, id, host, args.get(2).map(Path::new))?;
         (
             json!({"origin":host,"id":id,"root":path,"token":B64.encode(random::<32>()?)}),
             Some(Zeroizing::new(code.to_string())),
@@ -199,29 +201,45 @@ pub fn run(args: &[String]) -> Result<()> {
         .enable_all()
         .build()?;
     rt.block_on(async {
-        let limits=WebSocketConfig::default().max_message_size(Some(2000000)).max_frame_size(Some(2000000));
-        let (mut socket,_)=timeout(WAIT,connect_async_with_config(req,Some(limits),true)).await
+        let limits = WebSocketConfig::default()
+            .max_message_size(Some(2_000_000))
+            .max_frame_size(Some(2_000_000));
+        let connection = connect_async_with_config(req, Some(limits), true);
+        let (mut socket, _) = timeout(WAIT, connection)
+            .await
             .context("Connection timed out")?
-            .map_err(|_|anyhow::anyhow!("Connection refused. Check the gateway, stop other sessions or request a new connection code."))?;
-        let mut radio=Radio{id,path,channels:vec![],watching:HashSet::new(),last:Value::Null,
-            snapshot: Value::Null, clock:Instant::now(), waiting:HashSet::new(), installing: HashSet::new(), sent:HashSet::new()};
-        let initial=timeout(WAIT,socket.next()).await?.context("Gateway closed")??;
-        let first:Value=serde_json::from_str(initial.to_text()?)?;
+            .map_err(|_| anyhow::anyhow!(
+                "Connection refused. Check the gateway, stop other sessions or request a new connection code."
+            ))?;
+        let mut radio = Radio {
+            id,
+            path,
+            channels: vec![],
+            watching: HashSet::new(),
+            last: Value::Null,
+            snapshot: Value::Null,
+            clock: Instant::now(),
+            waiting: HashSet::new(),
+            installing: HashSet::new(),
+            sent: HashSet::new(),
+        };
+        let initial = timeout(WAIT, socket.next()).await?.context("Gateway closed")??;
+        let first: Value = serde_json::from_str(initial.to_text()?)?;
         radio.verify(&first)?;
-        if pairing || first["name"]!=cfg["name"] {
-            cfg["name"]=first["name"].clone();
-            let target=root.join(format!("{}.json",radio.id));
-            let tmp=root.join(B64.encode(random::<16>()?));
-            write(&tmp,&cfg)?;
-            fs::rename(tmp,target)?;
+        if pairing || first["name"] != cfg["name"] {
+            cfg["name"] = first["name"].clone();
+            let target = root.join(format!("{}.json", radio.id));
+            let tmp = root.join(B64.encode(random::<16>()?));
+            write(&tmp, &cfg)?;
+            fs::rename(tmp, target)?;
             File::open(&root)?.sync_all()?;
         }
-        if pairing{
-            emit("paired",json!({"character":cfg["name"],"id":radio.id}))?;
-            eprintln!("Paired. To start, run {} run {}",args[0],cfg["name"]);
-            return timeout(WAIT,radio::sign_off(&mut socket)).await?;
+        if pairing {
+            emit("paired", json!({"character":cfg["name"],"id":radio.id}))?;
+            eprintln!("Paired. To start, run {} run {}", args[0], cfg["name"]);
+            return timeout(WAIT, radio::sign_off(&mut socket)).await?;
         }
-        radio.session(&mut socket,first).await
+        radio.session(&mut socket, first).await
     })
 }
 
@@ -229,132 +247,6 @@ struct Channel {
     path: PathBuf,
     info: Value,
 }
-impl Channel {
-    fn call(&self, op: &str, input: Value) -> Result<Value> {
-        Journal::open(&self.path, op == "init")?.apply(op, input, None, |_, _| Ok(()))
-    }
-    fn cached(&self, file: &str, op: &str, input: Value) -> Result<Value> {
-        Journal::open(&self.path, false)?.apply(op, input, Some(file), |_, _| Ok(()))
-    }
-    fn members(&self) -> &[Value] {
-        self.info["members"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default()
-    }
-    fn member(&self, id: &str) -> Result<&Value> {
-        self.members()
-            .iter()
-            .find(|m| m["id"] == id)
-            .context("Unknown character")
-    }
-    fn sync(&self, id: &str, posts: &mut Vec<Value>) -> Result<bool> {
-        if self.path.try_exists()? {
-            return self.apply(id, posts, "status");
-        }
-        ensure!(
-            matches!(field(&self.info, "stage")?, "creating" | "pairing"),
-            "Existing profile required"
-        );
-        // Hold the character lock across creation. Do not expose a path or
-        // emit a card until the first complete enrollment is durable.
-        let parent = self.path.parent().context("Missing profile parent")?;
-        let staging = parent.join(format!(".enroll-{}", B64.encode(random::<16>()?)));
-        DirBuilder::new().mode(0o700).create(&staging)?;
-        let fresh = Channel {
-            path: staging.join("profile"),
-            info: self.info.clone(),
-        };
-        let mut buffered = Vec::new();
-        let result = (|| -> Result<bool> {
-            let ready = fresh.apply(id, &mut buffered, "init")?;
-            File::open(&fresh.path)?.sync_all()?;
-            fs::rename(&fresh.path, &self.path)?;
-            File::open(parent)?.sync_all()?;
-            posts.extend(buffered);
-            Ok(ready)
-        })();
-        // Only this invocation's unpublished temporary files can remain here.
-        fs::remove_dir_all(staging)?;
-        result
-    }
-    fn apply(&self, id: &str, posts: &mut Vec<Value>, operation: &str) -> Result<bool> {
-        let c = &self.info;
-        let mut state = self.call(operation, Value::Null)?;
-        match field(c, "stage")? {
-            "creating" => {
-                if state["offer"].is_null() {
-                    state = self.call("create", Value::Null)?;
-                }
-                posts.push(json!({"type":"created","channel":c["id"],"offer":state["offer"]}));
-                return Ok(false);
-            }
-            "pairing" => {
-                let card = self.cached("card", "card", c["offer"].clone())?;
-                posts.push(
-                    json!({"type":"card","channel":c["id"],"card":card,"profile":c["profile"]}),
-                );
-                return Ok(false);
-            }
-            "active" => {}
-            _ => return Ok(false),
-        }
-        if state["members"].is_null() && !c["welcome"].is_null() {
-            state = self.call("join", json!({"welcome":c["welcome"]}))?;
-        }
-        ensure!(state["offer"] == c["offer"], "Channel identity changed");
-        for update in c["updates"].as_array().context("Missing updates")? {
-            if update["epoch"].as_u64() > state["epoch"].as_u64() {
-                state = self.call("open", update.clone())?;
-            }
-        }
-        let last = self.cursor()?;
-        let head = c["head"].as_u64().context("Missing channel head")?;
-        ensure!(last <= head, "Gateway behind local history");
-        if last < head {
-            posts.push(
-                json!({"type":"resume","channel":c["id"],"identity":state["identity"],
-                "after":last,"profile":c["profile"]}),
-            );
-            return Ok(false);
-        }
-        let epoch = c["epoch"].as_u64().context("Missing epoch")?;
-        let job = &c["job"];
-        let file = format!("commit-{}", epoch.checked_add(1).context("Epoch overflow")?);
-        if !job.is_null() && state["epoch"] == epoch + 1 {
-            posts.push(json!({"type":"commit","channel":c["id"],"target":job["id"],"update":Journal::open(&self.path,false)?.read(&file)?}));
-            return Ok(false);
-        }
-        let ids = state["members"]
-            .as_array()
-            .context("Profile no longer active")?;
-        ensure!(
-            state["epoch"] == epoch
-                && ids.len() == self.members().len()
-                && ids
-                    .iter()
-                    .all(|k| self.members().iter().any(|m| &m["identity"] == k))
-                && self.member(id)?["identity"] == state["identity"],
-            "Roster mismatch"
-        );
-        if c["installed"] != epoch {
-            posts.push(json!({"type":"installed","channel":c["id"],"identity":state["identity"],"epoch":epoch}));
-        }
-        if !job.is_null() {
-            let update = match field(job, "stage")? {
-                "adding" => self.cached(&file, "add", job["card"].clone())?,
-                "removing" => self.cached(&file, "remove", json!({"identity":job["identity"]}))?,
-                _ => bail!("Invalid membership operation"),
-            };
-            posts.push(
-                json!({"type":"commit","channel":c["id"],"target":job["id"],"update":update}),
-            );
-            return Ok(false);
-        }
-        Ok(c["blocked"] == false)
-    }
-}
-
 struct Radio {
     id: String,
     path: PathBuf,
@@ -664,33 +556,28 @@ impl Radio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn interrupted_enrollment_never_publishes_partial_profiles() -> Result<()> {
+    fn pairing_reuses_the_character_directory_only_on_its_gateway() -> Result<()> {
         let root = env::temp_dir().join(B64.encode(random::<16>()?));
         private_dir(&root)?;
-        let channel = Channel {
-            path: root.join("new"),
-            info: json!({"stage":"pairing","id":"fixture","offer":{}}),
-        };
-        // A rejected offer fails after the initial key is generated.
-        let mut posts = vec![];
-        let failed = channel.sync("local", &mut posts);
-        let visible = channel.path.exists();
-        let active = Channel {
-            path: root.join("lost"),
-            info: json!({"stage":"active","id":"lost"}),
-        };
-        let missing = active.sync("local", &mut posts);
-        let replaced = active.path.exists();
+        let host = "wss://gateway.invalid";
+        let previous = root.join("previous");
+        assert_eq!(
+            pairing_path(&root, "pilot", host, None)?,
+            root.join("pilot")
+        );
+        write(
+            &root.join("pilot.json"),
+            &json!({"origin":host, "root":previous}),
+        )?;
+        assert_eq!(pairing_path(&root, "pilot", host, None)?, previous);
+        assert_eq!(
+            pairing_path(&root, "pilot", host, Some(&root))?,
+            root.canonicalize()?
+        );
+        assert!(pairing_path(&root, "pilot", "wss://other.invalid", Some(&root)).is_err());
         fs::remove_dir_all(root)?;
-        assert!(
-            failed.is_err() && !visible && posts.is_empty(),
-            "partial enrollment was published"
-        );
-        assert!(
-            missing.is_err() && !replaced,
-            "missing active profile was recreated"
-        );
         Ok(())
     }
 }

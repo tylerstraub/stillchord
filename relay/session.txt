@@ -1,0 +1,85 @@
+'use strict'
+// A refresh is a hint to read the directory. An operator action must
+// return its own result exactly once, even if the socket fires first.
+function consoleSession(update, signedOut, report) {
+  let active, expiry
+  let ended = false
+  let refreshPending = false
+
+  function end() {
+    if (ended) return
+    ended = true
+    clearTimeout(expiry)
+    signedOut()
+  }
+
+  async function refresh() {
+    if (ended) return
+    if (active) {
+      refreshPending = true
+      return
+    }
+    return request()
+  }
+
+  async function request(op, fields) {
+    if (ended) throw Error('Session ended. Sign in again.')
+    const signingOut = op === 'logout' && active?.op !== 'logout'
+    if (active?.op && !signingOut)
+      throw Error(
+        'An action is in progress. Check its result before continuing.',
+      )
+
+    // An action supersedes a read. Only sign-out may supersede an action.
+    // Preserve a missed refresh even when the action fails.
+    if (active) refreshPending = true
+    const current = { op }
+    active = current
+    try {
+      // Bound how long a stalled request can hold up roster refreshes.
+      const options = { signal: AbortSignal.timeout(30000) }
+      if (op) {
+        options.method = 'POST'
+        options.headers = { 'Content-Type': 'application/json' }
+        options.body = JSON.stringify({ ...fields, op })
+      }
+      const response = await fetch('/api', options)
+      if (!op && (ended || active !== current)) return
+      if (response.status === 401 || (op === 'logout' && response.ok)) {
+        end()
+        if (op && op !== 'logout')
+          throw Error('Session expired. Sign in again.')
+        return
+      }
+      const data = await response.json()
+      if (ended || active !== current) {
+        if (!op) return
+        throw Error('Session ended. Sign in to check the result.')
+      }
+      if (!response.ok) throw Error(data.error || 'Request failed')
+      const view = op ? data.state : data
+      clearTimeout(expiry)
+      expiry = setTimeout(end, Math.max(0, view.expires - Date.now()))
+      update(view)
+      return data.result
+    } catch (err) {
+      if (!op && (ended || active !== current)) return
+      if (op && !ended && active === current && err.name === 'TimeoutError') {
+        refreshPending = true
+        throw Error(
+          'Action timed out. Check the gateway state before trying again.',
+        )
+      }
+      throw err
+    } finally {
+      if (active === current) {
+        active = null
+        if (refreshPending && !ended) {
+          refreshPending = false
+          refresh().catch(report)
+        }
+      }
+    }
+  }
+  return { refresh, request, end }
+}

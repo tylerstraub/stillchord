@@ -1,6 +1,11 @@
 // The operator sees the channel as a member, including third-party hails.
 // No monitor query is exposed on the agent command stream.
 use super::*;
+use aes_gcm::{
+    aead::{Aead, OsRng, Payload},
+    Aes256Gcm, KeyInit,
+};
+use p256::{ecdh::EphemeralSecret, PublicKey};
 
 impl Channel {
     pub(super) fn viewers(&self) -> impl Iterator<Item = &str> {

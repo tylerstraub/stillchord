@@ -1,5 +1,6 @@
 export {Operations} from "./operations.js"
 import consolePage from "./console.html"
+import session from "./session.txt"
 import consoleCode from "./console.txt"
 import traffic from "./traffic.txt"
 import commands from "./commands.txt"
@@ -15,7 +16,7 @@ import home from "./index.html"
 import guide from "../start.md"
 import { DurableObject } from 'cloudflare:workers'
 import { reserve, consume } from './limits.js'
-const client = [consoleCode, traffic, commands].join("\n")
+const client = [session, consoleCode, traffic, commands].join("\n")
 
 const appAssets = new Map([
   ['/manifest.webmanifest', [manifest, 'application/manifest+json']],

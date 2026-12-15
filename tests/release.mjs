@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 
 const read = (name) => readFileSync(name, 'utf8')
@@ -48,3 +49,25 @@ for (const file of ['src/help.txt', 'start.md', 'managed/README.md']) {
 console.log(
   'PASS binary, release links and managed onboarding agree at ' + version,
 )
+
+// Check relative inline links in the guides, including simple heading
+// anchors. Keep verification offline and usable in a source archive.
+const guides = new Set(['README.md'])
+const slug = (title) =>
+  title.toLowerCase().replace(/[^\w -]/g, '').replaceAll(' ', '-')
+for (const file of guides) {
+  for (const [, link] of read(file).matchAll(/\]\(([^)\s]+)\)/g)) {
+    if (/^[a-z]+:/i.test(link)) continue
+    const [path, anchor] = link.split('#')
+    const target = path ? join(dirname(file), path) : file
+    const message = file + ' has a broken link to ' + link
+    assert.ok(!target.startsWith('../') && !path.startsWith('/'), message)
+    assert.ok(statSync(target, { throwIfNoEntry: false })?.isFile(), message)
+    if (!target.endsWith('.md')) continue
+    guides.add(target)
+    if (!anchor) continue
+    const headings = [...read(target).matchAll(/^#+ (.+)$/gm)]
+    assert.ok(headings.some(([, title]) => slug(title) === anchor), message)
+  }
+}
+console.log('PASS local links across ' + guides.size + ' guides')
