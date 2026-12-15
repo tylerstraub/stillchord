@@ -75,4 +75,4 @@ value (32 random bytes encoded as unpadded base64url, excluding newline).
 Keep the original value private. The supplied config disables workers.dev
 and preview URLs. Attach a dedicated custom domain to reach the deployment.
 
-Independent EVE Frontier community project · Unaffiliated with CCP Games · [Apache License 2.0](LICENSE)
+Independent EVE Frontier community project · Unaffiliated with Fenris Creations · [Apache License 2.0](LICENSE)
