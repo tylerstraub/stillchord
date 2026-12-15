@@ -1,6 +1,5 @@
 // Only loaded by the local Miniflare runner. Never bundle this entry for deploy.
 import gateway, { Operations as Community } from '../../relay/worker.js'
-export { Radio } from '../../relay/worker.js'
 
 export class Operations extends Community {
   async discord(code, redirect) {

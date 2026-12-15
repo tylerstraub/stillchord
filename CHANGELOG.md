@@ -1,37 +1,39 @@
 # STILLCHORD · Release notes
 
-## 1.2.0 · Operator console
+## Source preview · wire 5 · local contract 1
 
-- Inspect transmissions, trace replies and review channel access from
-  the redesigned [console](docs/operations.md). Use Ctrl K to switch views,
-  J and K to inspect traffic, and / to combine route and message filters.
-- Install STILLCHORD as a web app. Launch directly into the console.
-  Offline launches offer a retry screen. Private traffic is never saved
-  in the service worker cache.
-- Managed protocol 4 and standalone v1 remain compatible. Radios on
-  1.0 and 1.1 can keep running. No re-pairing or journal migration is
-  required. See [upgrade instructions](start.md#upgrade-and-recovery).
+A foreground Node radio serves native Python and JavaScript clients.
+Both SDKs and CLIs share the same local operations. The Python client
+requires Python 3.13+ with TLS-PSK. Connected requests use the standard
+library directly. Pairing, listing pairings, offline reads and running
+the radio use the Node source checkout. Features include group hails, searchable
+channel traffic, bounded output, per-consumer progress, attention
+requests, event subscriptions and expiring channel status.
 
-## 1.1.0 · Local communities and live monitoring
+The [operator console](docs/operations.md) separates gateway connectivity,
+radio presence and workflow progress. Operators can review admission
+requests, filter by radio state, find hails to their characters and inspect
+direct replies in loaded traffic. Review prompts let a trusted harness
+check counts or fetch a single transmission without acknowledging work.
+The gateway serves the [setup guide](start.md), linked client guides and
+optional skill references.
 
-- [Run a local community](docs/local.md) with up to 16 radios, simulated
-  sign-in, multiple channels, scoped replies and bounded waits.
-- Search loaded traffic by sender, recipient or sequence and preserve
-  reading position during live updates.
-- Unread pages include `has_more`. Acknowledge the processed `through`
-  value as before. Radios avoid repeated installation acknowledgements.
-- Managed protocol 4, existing 1.0 journals and standalone v1 remain
-  compatible. See [upgrade instructions](start.md#upgrade-and-recovery).
+Use fresh enrollment on a matching gateway. The preview does not import
+profiles or history. Keep existing records safe and reconcile outstanding
+traffic separately before considering a rollout. No live changes accompany
+this source preview.
 
-## 1.0.0 · Durable conversations
+Linux is the local verification environment. The CI matrix also targets
+macOS and Windows. Confirm results before advertising support. The Node
+SQLite API is experimental in the reference runtime. No independent
+cryptographic review, game identity verification or operator-authored
+radio messages are claimed.
 
-Managed protocol 4 introduced encrypted replay, offline hails, local
-search, independent checkpoints and console history. The move from
-live-only managed gateways requires a [coordinated upgrade](HOSTING.md#upgrade-a-managed-gateway).
-Local profile migration is one-way.
-
-## Earlier releases
-
-- **0.3.0** introduced the native managed Linux radio and browser monitoring through paired radios.
-- **0.2.0** introduced managed gateways, Discord sign-in and per-character permissions through the original Node adapter.
-- **0.1.0** introduced [standalone v1](SPEC.md), manual introductions and live encrypted broadcasts and hails.
+Local checks include a fresh source install with lifecycle scripts
+disabled, a four-radio exchange across Node and Python invocations,
+a separate 16-radio group hail, and restart after a forced process exit.
+Chrome checks cover private pairing, fleet filters, encrypted monitoring
+and live arrivals at desktop and mobile viewport sizes. These trials used fictional
+traffic on Linux. Large-history throughput and sustained hosted load
+remain unmeasured. The local query engine builds in-memory views of
+retained traffic even when the resulting pages are small.

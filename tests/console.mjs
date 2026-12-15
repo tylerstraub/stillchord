@@ -64,7 +64,7 @@ export function chrome(executable, temp, origin) {
         await stopped
       }
     },
-    async tab(cookie, channel, mobile = false) {
+    async tab(cookie, channel, mobile = false, onboarding = false) {
       // Keep fixture identities isolated. Chrome requires a regular profile
       // for installability checks, so use the disposable lab profile there.
       const context = cookie ? await send('Target.createBrowserContext') : {}
@@ -123,6 +123,11 @@ export function chrome(executable, temp, origin) {
           'document.querySelectorAll("#feed article").length === ' + n,
           'message count ' + n,
         )
+      if (onboarding) {
+        await call('Page.navigate', { url: origin + '/' })
+        await wait('document.querySelector("#prompt")', 'setup prompt')
+        return { click, wait, evaluate }
+      }
       if (!cookie) {
         await call('Page.navigate', { url: origin + '/' })
         await wait(

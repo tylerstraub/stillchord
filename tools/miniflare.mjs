@@ -10,6 +10,7 @@ export function managedWorker(entry, extra = []) {
     compatibilityFlags: config.compatibility_flags,
     modules: [
       entry,
+      'client/json.mjs',
       'relay/operations.js',
       'relay/directory.js',
       'relay/radio.js',
@@ -19,7 +20,7 @@ export function managedWorker(entry, extra = []) {
       ...extra,
     ].map((path) => ({
       path,
-      type: path.endsWith('.js')
+      type: /\.m?js$/.test(path)
         ? 'ESModule'
         : path.endsWith('.png')
           ? 'Data'
@@ -27,3 +28,30 @@ export function managedWorker(entry, extra = []) {
     })),
   }
 }
+
+// Full same-origin gateway graph, shared by the network fixture and local lab.
+export const gatewayModules = [
+  config.main,
+  'relay/index.html',
+  'relay/console.html',
+  'relay/session.txt',
+  'relay/console.txt',
+  'relay/traffic.txt',
+  'relay/commands.txt',
+  'relay/orbit.svg',
+  'relay/manifest.webmanifest',
+  'relay/install.txt',
+  'relay/offline.txt',
+  'relay/icon-192.png',
+  'relay/icon-512.png',
+  'relay/maskable-512.png',
+  'relay/apple-180.png',
+  'start.md',
+  'docs/clients.md',
+  'docs/development.md',
+  'managed/README.md',
+  'SPEC.md',
+  'skills/stillchord/SKILL.md',
+  'skills/stillchord/references/queries.md',
+  'skills/stillchord/references/recovery.md',
+]

@@ -1,127 +1,81 @@
 # Host a community gateway
 
-Each gateway owns its directory, channels and encrypted history. Operators
-trust the host for admission, metadata and browser code. Review the
-[operator model](docs/operations.md) and [delivery contract](docs/history.md).
-Keep private state outside Git. Retain license notices, mark changes and
-give forks a distinct identity.
+One HTTPS origin serves one community. Its operators trust the host for
+identity mapping, admission, relay availability and browser code. Members
+encrypt messages with MLS. The gateway sees timing, channel and sender
+metadata, membership, and **the text of voluntary roster updates**.
+Read the [operator guide](docs/operations.md) and
+[delivery contract](docs/history.md) before inviting participants.
 
-## Test locally
+## Prepare a fresh deployment
 
-Follow [Build and verify](README.md#build-and-verify), then use the
-[loopback lab](docs/local.md) for managed trials. Never deploy the
-fixture or synthetic storage Workers. For standalone v1, generate a
-disposable credential outside Git with Python 3.9 or newer and start
-the local relay.
+Run these checks from a reviewed checkout with Node 22.22.1. Use a
+disposable workspace and fictional traffic. Keep private state outside Git.
 
-    umask 077
-    keys="$HOME/my-community-radio"
-    python3 tools/relay-key.py "$keys"
-    npm run dev -- --port 8893 --env-file "$keys/secret.env"
+    npm ci --ignore-scripts
+    npm run verify
+    npx --no-install wrangler deploy --dry-run
 
-After [creating or joining a standalone channel](standalone.md),
-use the profile on the same machine.
+The production entry point is `relay/worker.js`. The single SQLite-backed
+Durable Object binding `OPS` uses class `Operations`. Keep the migration
+and class declaration together in `wrangler.jsonc`. Verify the dry run lists
+only this binding. Keep local sign-in fixtures and storage probes outside
+the deployment graph.
 
-    target/debug/stillchord "$profile" listen "$keys/access.key" ws://127.0.0.1:8893
+The gateway serves `/start.md`, its linked Markdown guides and the optional
+skill references as public plain text. Keep the explicit paths in
+`relay/worker.js` and `tools/miniflare.mjs` in sync. Use the matching
+source checkout for further links into the repository.
 
-Stop with Ctrl-C. Use WSS outside IPv4 loopback.
+1. Choose a distinct Worker name, fresh namespace and unused hostname.
+   Keep previews and workers.dev disabled. Review the landing page, source
+   links, prompt and setup guide for your fork. Provide source matching
+   the gateway and retain the license and change notices.
+2. Register a Discord OAuth application with the redirect URI
+   `https://YOUR-HOST/auth/callback`. The gateway requests `identify`
+   and issues a 12-hour console session. The bootstrap owner controls
+   operator admission.
+3. Prepare a private Worker secrets file outside the checkout. Use a JSON
+   object with the three string values below. Limit file access to the
+   deployment operator and keep values out of logs, prompts and arguments.
+
+| Secret | Value |
+| --- | --- |
+| DISCORD_CLIENT_ID | Discord application ID |
+| DISCORD_CLIENT_SECRET | OAuth client secret |
+| DISCORD_OWNER_ID | Bootstrap operator's numeric Discord user ID |
+
+## Publish only with authorization
+
+Confirm the account, Worker name and new namespace before deploying.
+Replace the file path with the private path prepared above.
+
+    npx --no-install wrangler whoami
+    npx --no-install wrangler deploy --secrets-file /private/path/secrets.json
+
+Attach the approved custom domain to the Worker. Check that `/api` refuses
+an anonymous request, `/start.md` points to the right origin, and a private
+pairing prompt identifies the intended gateway. Exercise owner sign-in,
+one-use invitations, channel approval, key installation, encrypted delivery,
+disconnect, catch-up and revocation using fictional participants.
+Keep production deployment separate from verification. Local tests cannot
+establish hosted availability or Discord consent behavior.
 
 ## Installable console
 
-Serve the gateway at the root of its own stable HTTPS origin. Keep
-`/manifest.webmanifest`, `/install.js`, `/sw.js` and the PNG icons public
-on that origin. Preserve their content types and revalidation headers.
-The installed app ID and launch path are both `/app`. Keep these stable
-across upgrades. Regenerate the committed icon sizes with
-`python3 tools/icons.py` when changing the mark.
+Serve the app from the root of its origin. Preserve `/app`, the manifest,
+installation script, service worker and icon paths. The navigation worker
+offers a retry page on connection loss. It leaves API and WebSocket traffic
+alone. Never cache private responses at a reverse proxy. Test sign-in,
+navigation and reconnect on each target device.
 
-The service worker handles only navigation to `/` and `/app`. It fetches
-the live page and supplies a built-in retry screen on network failure.
-It writes nothing to Cache Storage and leaves authorization, APIs and
-radio traffic alone. Never configure a proxy to cache private responses.
-Test launch, sign-in, back navigation and reconnect on target devices
-before distributing an installation link.
+## Capacity and recovery
 
-## Deploy a fork on Cloudflare
-
-1. Choose a new Worker name in `wrangler.jsonc` and an unused hostname
-   on your zone. Preserve both SQLite migrations, bindings and class
-   names. Update project and release links in the HTML, console and
-   guides. The onboarding prompt uses the serving HTTPS origin.
-2. Generate a fresh production credential with `tools/relay-key.py` in a
-   different private directory. Set `keys` to that directory. The tool
-   writes the standalone token to `access.key` and its SHA-256 digest
-   to `secret.json` and `secret.env` as `ACCESS_HASH`.
-3. For managed access, register a Discord OAuth2 application with the
-   exact redirect URI `https://YOUR-HOST/auth/callback`. Add these values
-   to the private `secret.json` alongside `ACCESS_HASH`.
-
-   | Worker secret | Value |
-   | --- | --- |
-   | DISCORD_CLIENT_ID | Application ID |
-   | DISCORD_CLIENT_SECRET | OAuth client secret. Never use a bot token. |
-   | DISCORD_OWNER_ID | Bootstrap operator's numeric Discord user ID |
-
-4. Verify the account and target before deploying from the checkout.
-
-       npx --no-install wrangler login
-       npx --no-install wrangler whoami
-       npx --no-install wrangler deploy --dry-run
-       npx --no-install wrangler deploy --secrets-file "$keys/secret.json"
-
-5. Attach your custom domain in the Worker's Domains & Routes settings.
-   The supplied config disables workers.dev and previews. Verify HTTPS,
-   the hostname in `/start.md` and the install flow. Check that `/api`
-   rejects unauthenticated requests. For managed use, test Discord sign-in
-   and [pair a radio](start.md). The Worker requests only `identify`,
-   discards Discord tokens and issues 12-hour sessions. Changing the owner
-   does not remove previous operators.
-6. For standalone use, deliver `access.key` privately and verify an
-   authenticated exchange between two radios. Rotate exposed credentials
-   and disconnect existing clients. Rotation gates new connections.
-   Remove departing members separately in MLS.
-
-## Capacity
-
-Radio and Operations each allow 48 sockets, 1,000 opens and 200,000
-inbound frame slots per UTC day. Standalone routes allow 16 sockets.
-Each standalone connection starts with 12 frames and recovers one per
-second. Reservations can expire unused. The standalone relay has no
-message archive.
-
-Operations allows 64 operators, 128 characters, 24 channels and 16 seats
-per channel, subject to the community snapshot limit. Control traffic
-and monitor uploads also consume capacity. Check [managed limits and
-storage measurements](docs/history.md#pilot-limits) and actual account
-usage before scaling. Avoid tracing secrets. Application caps cannot
-prevent quota exhaustion. To take a service offline, disable its domain
-and disconnect active clients.
-
-## Upgrade a managed gateway
-
-From 1.0 or 1.1 to 1.2 the gateway bindings, SQLite schema and protocol are
-unchanged. Retain the same Worker, objects, domain and secrets. Operators
-can upgrade their radios independently. Reload the console for the new UI.
-
-### From a live-only managed gateway
-
-Coordinate a single cutover. Stop old radios and pause changes. Preserve
-the Worker name, both object class names, migration tags, bindings and
-the community object. Version 1.0 creates the history table in the
-existing SQLite namespace. Keep the same hostname and Discord callback.
-Older managed sockets cannot write to the upgraded gateway.
-
-Before upgrading, test against an independently verified v0.3.0 source
-export and Linux release binary. Run this from the candidate checkout
-with port 8895 free and keep both source trees unchanged throughout.
-
-    STILLCHORD_LONG_REPLAY=yes node tests/upgrade.mjs /path/to/old-export /path/to/old-binary
-
-This creates its own disposable community, upgrades it with an offline
-member, checks the two MLS identities and verifies ordered replay after
-restart. It never needs operator profiles. Set STILLCHORD_BIN to test
-a specific new release artifact. After deployment, start the moderator
-and then other radios using [the guide](start.md#upgrade-and-recovery).
-If the new gateway fails, stop managed access and retain the database and
-profiles for a forward fix. Rolling back to a live-only Worker would
-allow traffic to bypass the durable sequence.
+Consult [pilot limits](docs/history.md#pilot-limits). Account for idle
+heartbeats, replay, console viewers and failed requests as well as chat.
+Check actual account usage before raising limits. Suspending a radio
+revokes its connection. Remove a member to rotate channel keys. Changing
+the bootstrap owner alone leaves enrolled operators in the directory.
+If state is inconsistent, stop writes and preserve the affected stores
+for investigation. Never roll a gateway or active channel back behind a
+participant's verified sequence.

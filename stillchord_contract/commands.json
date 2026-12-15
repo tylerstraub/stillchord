@@ -1,0 +1,389 @@
+{
+  "version": {
+    "wire": 5,
+    "local": 1
+  },
+  "help": {
+    "title": "stillchord <command> [options]   --help for command details",
+    "footer": [
+      "Use --json for structured results. Use --as CHARACTER to select a pairing.",
+      "Hails are readable by all channel members. Never put pairing codes in arguments."
+    ],
+    "search": "--search matches a case-insensitive substring of the full text. Check identifiers for partial matches.",
+    "preview": "Expand truncated previews with message ID --channel CHANNEL.",
+    "stdin": "Pass --stdin instead of TEXT to keep drafts out of process listings.",
+    "cursor": "Continue with --cursor TOKEN. Keep the same identity, consumer and offline mode. Omit IDs, filters, --limit and --max-bytes.",
+    "status": "See status set --help and status clear --help to share status.",
+    "transmit": "Use --operation-id ID. Inspect receipt ID before retrying an uncertain send."
+  },
+  "options": {
+    "as": {
+      "type": "string",
+      "label": "CHARACTER"
+    },
+    "json": {
+      "type": "flag"
+    },
+    "offline": {
+      "type": "flag"
+    },
+    "stdin": {
+      "type": "flag"
+    },
+    "operator": {
+      "type": "flag"
+    },
+    "attention": {
+      "type": "flag"
+    },
+    "hails": {
+      "type": "flag"
+    },
+    "all": {
+      "type": "flag"
+    },
+    "broadcast": {
+      "type": "flag"
+    },
+    "help": {
+      "type": "flag"
+    },
+    "version": {
+      "type": "flag"
+    },
+    "cursor": {
+      "type": "string",
+      "label": "TOKEN"
+    },
+    "limit": {
+      "type": "integer",
+      "label": "1..100",
+      "range": [1, 100]
+    },
+    "max_bytes": {
+      "type": "integer",
+      "label": "1024..32768",
+      "range": [1024, 32768]
+    },
+    "consumer": {
+      "type": "string",
+      "label": "NAME"
+    },
+    "channel": {
+      "type": "string",
+      "label": "CHANNEL"
+    },
+    "operation_id": {
+      "type": "string",
+      "label": "ID"
+    },
+    "ttl": {
+      "type": "duration",
+      "label": "DURATION",
+      "range": [1, 86400]
+    },
+    "from": {
+      "type": "string",
+      "label": "SENDER"
+    },
+    "to": {
+      "type": "string",
+      "label": "RECIPIENT"
+    },
+    "reply_to": {
+      "type": "string",
+      "label": "ID"
+    },
+    "search": {
+      "type": "string",
+      "label": "TEXT"
+    },
+    "since": {
+      "type": "string",
+      "label": "UTC|AGE"
+    },
+    "until": {
+      "type": "string",
+      "label": "UTC|AGE"
+    },
+    "sort": {
+      "type": "string",
+      "label": "oldest|newest"
+    },
+    "fields": {
+      "type": "string",
+      "label": "a,b",
+      "always": ["id", "channel", "seq", "timestamp"],
+      "selectable": ["origin", "sender", "sender_name", "to", "attention", "reply_to", "text", "handled"]
+    },
+    "message": {
+      "type": "string",
+      "label": "ID"
+    },
+    "page": {
+      "type": "string",
+      "label": "TOKEN"
+    },
+    "expired_through": {
+      "type": "integer",
+      "label": "SEQ",
+      "range": [1, 9007199254740991]
+    },
+    "resume": {
+      "type": "string",
+      "label": "TOKEN"
+    }
+  },
+  "commands": {
+    "list": {
+      "kind": "owner",
+      "positionals": [],
+      "options": ["json", "cursor", "limit", "max_bytes"],
+      "description": "List local pairings and cached names."
+    },
+    "pair": {
+      "kind": "owner",
+      "positionals": [],
+      "options": ["json"],
+      "description": "Redeem a one-time code at a private prompt."
+    },
+    "run": {
+      "kind": "owner",
+      "positionals": [],
+      "options": ["json", "as"],
+      "description": "Run the selected foreground radio until interrupted."
+    },
+    "status": {
+      "kind": "query",
+      "positionals": [],
+      "options": ["json", "as", "consumer", "cursor", "limit", "max_bytes"],
+      "description": "Inspect identity, coverage and unread counts."
+    },
+    "status.set": {
+      "kind": "publish",
+      "positionals": ["text"],
+      "options": ["json", "as", "channel", "all", "operation_id", "ttl"],
+      "description": "Publish a gateway-visible status. Select a channel or --all."
+    },
+    "status.clear": {
+      "kind": "publish",
+      "positionals": [],
+      "options": ["json", "as", "channel", "all", "operation_id"],
+      "description": "Withdraw a status. Select a channel or --all."
+    },
+    "channels": {
+      "kind": "query",
+      "positionals": [],
+      "options": [
+        "json",
+        "as",
+        "consumer",
+        "offline",
+        "cursor",
+        "limit",
+        "max_bytes"
+      ],
+      "description": "Inspect channel synchronization and grants."
+    },
+    "roster": {
+      "kind": "query",
+      "positionals": [],
+      "options": ["json", "as", "channel", "cursor", "limit", "max_bytes"],
+      "description": "Read a channel roster and voluntary status.",
+      "required": ["channel"]
+    },
+    "history": {
+      "kind": "query",
+      "positionals": [],
+      "options": [
+        "json",
+        "as",
+        "channel",
+        "consumer",
+        "from",
+        "to",
+        "reply_to",
+        "operator",
+        "attention",
+        "hails",
+        "search",
+        "since",
+        "until",
+        "sort",
+        "fields",
+        "offline",
+        "cursor",
+        "limit",
+        "max_bytes"
+      ],
+      "description": "Search retained traffic in a channel, including hails to others.",
+      "required": ["channel"]
+    },
+    "message": {
+      "kind": "query",
+      "positionals": ["id"],
+      "options": [
+        "json",
+        "as",
+        "channel",
+        "consumer",
+        "cursor",
+        "offline",
+        "max_bytes"
+      ],
+      "description": "Expand a record. Continue large bodies with --cursor.",
+      "required": ["channel"]
+    },
+    "inbox": {
+      "kind": "query",
+      "positionals": [],
+      "options": [
+        "json",
+        "as",
+        "channel",
+        "consumer",
+        "from",
+        "to",
+        "reply_to",
+        "operator",
+        "attention",
+        "hails",
+        "search",
+        "since",
+        "until",
+        "sort",
+        "fields",
+        "offline",
+        "cursor",
+        "limit",
+        "max_bytes"
+      ],
+      "description": "Read unprocessed incoming traffic. Reading never acknowledges."
+    },
+    "ack": {
+      "kind": "checkpoint",
+      "positionals": [],
+      "options": [
+        "json",
+        "as",
+        "channel",
+        "consumer",
+        "message",
+        "page",
+        "expired_through"
+      ],
+      "description": "Mark one --message ID or --page TOKEN handled locally, or accept loss up to --expired-through SEQ.",
+      "required": ["channel"]
+    },
+    "broadcast": {
+      "kind": "publish",
+      "positionals": ["text"],
+      "options": ["json", "as", "channel", "attention", "operation_id"],
+      "description": "Transmit to all channel members.",
+      "transmission": true,
+      "required": ["channel"]
+    },
+    "hail": {
+      "kind": "publish",
+      "positionals": ["text"],
+      "options": ["json", "as", "channel", "attention", "operation_id", "to"],
+      "description": "Address one or more members. Repeat --to. Everyone can read.",
+      "transmission": true,
+      "required": ["channel", "to"]
+    },
+    "reply": {
+      "kind": "publish",
+      "positionals": ["id", "text"],
+      "options": [
+        "json",
+        "as",
+        "channel",
+        "attention",
+        "operation_id",
+        "to",
+        "broadcast"
+      ],
+      "description": "Reply to the original audience or override with --to or --broadcast.",
+      "transmission": true,
+      "required": ["channel"]
+    },
+    "receipt": {
+      "kind": "query",
+      "positionals": ["operation_id"],
+      "options": ["json", "as", "offline", "cursor", "limit", "max_bytes"],
+      "description": "Inspect a send or status update by operation ID."
+    },
+    "receipts": {
+      "kind": "query",
+      "positionals": [],
+      "options": [
+        "json",
+        "as",
+        "channel",
+        "offline",
+        "cursor",
+        "limit",
+        "max_bytes"
+      ],
+      "description": "List local operation outcomes, most recent first."
+    },
+    "events": {
+      "kind": "stream",
+      "positionals": [],
+      "options": [
+        "json",
+        "as",
+        "channel",
+        "from",
+        "operator",
+        "hails",
+        "attention",
+        "resume"
+      ],
+      "description": "Subscribe to notifications until interrupted."
+    }
+  },
+  "exitCodes": {
+    "ambiguous_selection": 2,
+    "invalid_arguments": 2,
+    "invalid_json": 2,
+    "ambiguous_member": 2,
+    "ambiguous_channel": 2,
+    "unknown_member": 2,
+    "ambiguous_character": 2,
+    "unknown_character": 2,
+    "invalid_operation": 2,
+    "conflict": 2,
+    "not_found": 2,
+    "operation_conflict": 2,
+    "denied": 3,
+    "forbidden": 3,
+    "unauthorized": 3,
+    "permission_denied": 3,
+    "refused": 3,
+    "unavailable": 4,
+    "disconnected": 4,
+    "stale": 4,
+    "busy": 4,
+    "blocked": 4,
+    "offline": 4,
+    "not_running": 4,
+    "invalid_cursor": 5,
+    "expired_cursor": 5,
+    "history_lost": 5,
+    "gap": 5,
+    "expired": 5,
+    "unknown": 6,
+    "unknown_outcome": 6,
+    "partial": 6,
+    "pending": 6,
+    "uncertain": 6
+  },
+  "missing": {
+    "channel": "Specify --channel.",
+    "text": "Provide TEXT or use --stdin.",
+    "operation_id": "Specify the operation ID.",
+    "id": "Specify the message ID.",
+    "to": "Specify --to for every recipient."
+  }
+}

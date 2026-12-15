@@ -13,7 +13,6 @@ const channel = {
   moderator: moderator.id,
   members: [moderator, guest, next],
   epoch: 0,
-  updates: [],
 }
 const directory = {
   channels: { survey: channel },
@@ -49,6 +48,7 @@ assert.equal(next.stage, 'queued')
 const msg = {
   type: 'commit',
   target: guest.id,
+  profile: guest.profile,
   update: { epoch: 1, frame: 'frame', welcome: 'welcome' },
 }
 const before = structuredClone(channel)

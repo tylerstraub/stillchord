@@ -1,14 +1,21 @@
 {
-  "name": "stillchord-c8-pilot",
+  "name": "stillchord-community",
   "main": "relay/worker.js",
   "rules": [
-    { "type": "Data", "globs": ["**/*.png"], "fallthrough": true },
+    {
+      "type": "Data",
+      "globs": [
+        "**/*.png"
+      ],
+      "fallthrough": true
+    },
     {
       "type": "Text",
       "globs": [
         "**/*.md",
         "**/*.html",
-        "**/*.webmanifest", "**/*.svg"
+        "**/*.webmanifest",
+        "**/*.svg"
       ],
       "fallthrough": true
     }
@@ -22,10 +29,6 @@
   "durable_objects": {
     "bindings": [
       {
-        "name": "RADIO",
-        "class_name": "Radio"
-      },
-      {
         "name": "OPS",
         "class_name": "Operations"
       }
@@ -33,13 +36,7 @@
   },
   "migrations": [
     {
-      "tag": "v1",
-      "new_sqlite_classes": [
-        "Radio"
-      ]
-    },
-    {
-      "tag": "v2",
+      "tag": "community",
       "new_sqlite_classes": [
         "Operations"
       ]

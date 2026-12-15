@@ -15,7 +15,7 @@ function commands() {
     <input autofocus type="search" id="jump" aria-label="Find workspace" placeholder="Find a channel, character or view">
     <div id="matches"></div>
     <small>Ctrl K · Commands &nbsp; / · Search &nbsp; R · Roster<br>J / K · Inspect next / previous &nbsp; G · Top<br>Esc · Dismiss or clear search</small>
-    <small>Search loaded traffic by name, text, #sequence or ID. Combine filters like <code>from:"Pilot 101" type:hail</code>, <code>to:Echo</code> or <code>reply:12</code>.</small>`
+    <small>To my radios limits the view to hails addressed to your characters. Attention counts loaded requests in the selected audience. Search by name, text, #sequence or ID. Combine filters like <code>from:"Pilot 101" type:hail</code>, <code>to:Echo</code> or <code>reply:12</code>.</small>`
   const input = $('#jump')
   const update = () => {
     $('#matches').innerHTML =
@@ -67,6 +67,7 @@ document.addEventListener('keydown', (e) => {
   const feed = $('#feed')
   if (!feed) return
   if (key === '/') {
+    if (related) action('back')
     e.preventDefault()
     $('#find').select()
   } else if (key === 'r') action('roster')
@@ -75,6 +76,7 @@ document.addEventListener('keydown', (e) => {
     if (inspecting !== null) action('dismiss')
     else if (showRoster && matchMedia('(max-width:1099px)').matches)
       action('roster')
+    else if (related) action('back')
     else if (search) {
       search = $('#find').value = ''
       drawFeed()
@@ -87,6 +89,5 @@ document.addEventListener('keydown', (e) => {
         : current.previousElementSibling
       : feed.querySelector('article')
     row?.querySelector('button')?.click()
-    row?.scrollIntoView({ block: 'nearest' })
   }
 })

@@ -7,9 +7,14 @@ on:
 permissions:
   contents: read
 jobs:
-  pilot:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  verify:
+    name: Verify on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     env:
       WRANGLER_SEND_METRICS: "false"
       WRANGLER_HIDE_BANNER: "true"
@@ -21,36 +26,11 @@ jobs:
         with:
           node-version: 22.22.1
           package-manager-cache: false
-      - run: rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy
-      - run: rustup default 1.98.1
-      - run: npm ci --ignore-scripts --no-fund --no-audit
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.13'
+      - run: npm ci --ignore-scripts
       - run: npm run verify
-  radio:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install 1.98.1 --profile minimal --target x86_64-unknown-linux-musl
-      - name: Install musl from the Ubuntu archive only
-        run: |
-          archive=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
-          sudo apt-get "${archive[@]}" update -qq
-          sudo apt-get "${archive[@]}" install -y musl-tools
-      - run: cargo +1.98.1 build --release --locked --target x86_64-unknown-linux-musl
-      - name: Check the standalone Linux radio
-        run: |
-          mkdir dist
-          cp target/x86_64-unknown-linux-musl/release/stillchord dist/stillchord-linux-x86_64
-          export STILLCHORD_BIN="$PWD/dist/stillchord-linux-x86_64"
-          "$STILLCHORD_BIN" --version
-          python3 tests/profiles.py
-          cd dist
-          sha256sum stillchord-linux-x86_64 > SHA256SUMS
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: stillchord-linux-x86_64
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
+      - name: Check gateway bundle
+        if: runner.os == 'Linux'
+        run: npx --no-install wrangler deploy --dry-run

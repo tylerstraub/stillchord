@@ -28,6 +28,11 @@ export function applyMembership(channel, sender, msg) {
     requireThat(
       msg.profile === sender.profile &&
         key(msg.card.identity) &&
+        !channel.members.some(
+          (m) =>
+            m.identity === msg.card.identity ||
+            m.card?.identity === msg.card.identity,
+        ) &&
         binary(msg.card.package, 4096),
     )
     sender.card = { identity: msg.card.identity, package: msg.card.package }
@@ -35,7 +40,12 @@ export function applyMembership(channel, sender, msg) {
   } else if (msg.type === 'commit' && mod) {
     const job = pending(channel),
       update = msg.update
-    if (!job || job.id !== msg.target || update.epoch !== channel.epoch + 1)
+    if (
+      !job ||
+      job.id !== msg.target ||
+      job.profile !== msg.profile ||
+      update.epoch !== channel.epoch + 1
+    )
       return { resync: true }
     requireThat(binary(update.frame, 21846))
     if (job.stage === 'adding') {
@@ -54,10 +64,12 @@ export function applyMembership(channel, sender, msg) {
       channel: channel.id,
       epoch: channel.epoch,
       identity: sender.identity,
+      sender: sender.id,
       frame: update.frame,
     }
   } else if (
     msg.type === 'installed' &&
+    sender.stage === 'active' &&
     sender.identity === msg.identity &&
     msg.epoch === channel.epoch
   ) {
@@ -68,11 +80,5 @@ export function applyMembership(channel, sender, msg) {
     const next = channel.members.find((member) => member.stage === 'queued')
     if (next) next.stage = 'adding'
   }
-  channel.updates = channel.updates.filter((update) =>
-    channel.members.some(
-      (member) =>
-        member.identity && (member.installed ?? member.joined) < update.epoch,
-    ),
-  )
   return { commit }
 }

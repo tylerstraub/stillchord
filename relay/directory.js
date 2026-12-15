@@ -57,7 +57,7 @@ export function operatorView(directory, session, gatewayOwner, status, stamp) {
           const a = directory.agents[m.id]
           return {
             ...publicAgent(a),
-            profile: own(a) ? m.profile || c.id : undefined,
+            profile: own(a) ? m.profile : undefined,
             paired: !!a.digest,
             ...status(a),
             operator: directory.users[a.owner].name,
@@ -81,8 +81,6 @@ export function operatorView(directory, session, gatewayOwner, status, stamp) {
       ...publicAgent(a),
       ...status(a),
       paired: !!a.digest,
-      upgrade: (!!a.digest || a.disabled) && ![3, 4].includes(a.pairedVersion),
-      updateBinary: a.pairedVersion === 3,
       pendingPair: a.pair?.until > stamp,
     })),
     channels,
@@ -244,9 +242,10 @@ export function changeDirectory(directory, session, body, gatewayOwner, stamp) {
       name,
       owner: user,
       moderator: character.id,
-      members: [{ id: character.id, stage: 'creating', send: true }],
+      members: [
+        { id: character.id, stage: 'creating', profile: random(), send: true },
+      ],
       epoch: 0,
-      updates: [],
       bans: [],
     }
     return id

@@ -7,22 +7,16 @@
 secret.json
 secret.env
 node_modules/
-target/
 build/
 /dist/
 __pycache__/
 .venv/
-
 .wrangler/
 .dev.vars*
 *.sqlite*
-state.bin
-pending.bin
+paired.json
+pending.json
+local.json
+stillchord-radio/
 
-# Managed radio state must remain outside the checkout.
-stillchord/????????-????-????-????-????????????.json
-journal.db*
-importing.bin
-retired.bin
-.migration-*
-.enroll-*
+*.egg-info/

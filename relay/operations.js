@@ -1,5 +1,6 @@
 // One small, independent community per deployment.
 import { DurableObject } from 'cloudflare:workers'
+import { decode } from '../client/json.mjs'
 import { History, admit } from './history.js'
 import { reserve, consume } from './limits.js'
 import {
@@ -13,7 +14,7 @@ import {
   validSession,
 } from './directory.js'
 import { applyMembership, binary } from './radio.js'
-import { radioSnapshots } from './snapshots.js'
+import { protocol, radioSnapshots } from './snapshots.js'
 
 const random = () => crypto.randomUUID()
 const now = () => Date.now()
@@ -64,6 +65,11 @@ export class Operations extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env)
     this.sql = ctx.storage.sql
+    // Roster text is public to the gateway. Keep it separate from history
+    // and out of hibernation attachments, which have small byte limits.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS statuses(
+      profile TEXT PRIMARY KEY, session TEXT NOT NULL, body TEXT NOT NULL,
+      created INTEGER NOT NULL, expires INTEGER NOT NULL)`)
     this.history = new History(ctx.storage)
     ctx.blockConcurrencyWhile(() => this.history.recoverAlarm(now()))
     this.sql.exec(
@@ -177,10 +183,11 @@ export class Operations extends DurableObject {
         !req.headers.has('Origin') && /^Bearer [a-zA-Z0-9_-]{43}$/.test(auth),
       )
       const pair = req.headers.get('X-Radio-Pair')
-      requireThat(
-        req.headers.get('X-Radio-Version') === '4',
-        'Upgrade the radio',
-      )
+      if (req.headers.get('X-Radio-Version') !== String(protocol))
+        return reply(
+          { error: 'Unsupported radio protocol', version: protocol },
+          426,
+        )
       const digest = await hash(auth.slice(7))
       const claim = pair && (await hash(pair))
       const d = this.read()
@@ -192,18 +199,16 @@ export class Operations extends DurableObject {
             !list(d.agents).some((x) => x.digest === digest),
         )
         entry.digest = digest
-        entry.pairedVersion = 4
         entry.disabled = false
         delete entry.pair
       }
       const a = list(d.agents).find((x) => x.digest === digest && !x.disabled)
       requireThat(a)
-      if (a.pairedVersion === 3) a.pairedVersion = 4
       return this.connect(req, d, {
         agent: a.id,
         digest,
-        native: true,
-        version: 4,
+        sessionId: random(),
+        version: protocol,
         pairing: !!pair,
       })
     }
@@ -217,7 +222,7 @@ export class Operations extends DurableObject {
           req.headers.get('Content-Type') === 'application/json',
       )
       requireThat(Number(req.headers.get('Content-Length') || Infinity) < 8192)
-      body = await req.json()
+      body = decode(await req.arrayBuffer())
       if (body.link) body.link = await hash(body.link)
       if (body.op === 'pair') {
         body.secret = random() + random()
@@ -277,16 +282,14 @@ export class Operations extends DurableObject {
     return operatorView(d, s, this.env.DISCORD_OWNER_ID, status, now())
   }
   presence(agent) {
-    let online = false,
-      native = false
+    let online = false
     for (const ws of this.ctx.getWebSockets(agent.id)) {
       if (ws.readyState !== 1) continue
       const attachment = ws.deserializeAttachment()
       if (attachment.digest !== agent.digest) continue
-      if (attachment.native) native = true
       if (!attachment.pairing) online = true
     }
-    return { online, native }
+    return { online }
   }
   connect(req, d, identity) {
     requireThat(
@@ -322,13 +325,31 @@ export class Operations extends DurableObject {
       .getWebSockets()
       .map((ws) => [ws, ws.deserializeAttachment()])
   }
+  snapshot(directory, connections = this.connections(), prune = false) {
+    const statuses = new Map()
+    const rows = this.sql.exec('SELECT * FROM statuses').toArray()
+    if (rows.length) {
+      const allowed = new Set()
+      if (prune) {
+        for (const c of list(directory.channels))
+          for (const m of c.members)
+            if (m.stage === 'active' && m.send) allowed.add(m.profile)
+      }
+      for (const row of rows) {
+        if (row.expires <= now() || (prune && !allowed.has(row.profile)))
+          this.sql.exec('DELETE FROM statuses WHERE profile=?', row.profile)
+        else statuses.set(row.profile, row)
+      }
+    }
+    return radioSnapshots(directory, connections, statuses)
+  }
   refresh(d, viewerOwner) {
     const connections = this.connections()
-    const snapshot = radioSnapshots(d, connections)
+    const snapshot = this.snapshot(d, connections, !viewerOwner)
     for (const [ws, a] of connections) {
       if (viewerOwner && d.agents[a.agent]?.owner !== viewerOwner) continue
       if (a.agent) {
-        if (a.version !== 4 || d.agents[a.agent]?.digest !== a.digest)
+        if (a.version !== protocol || d.agents[a.agent]?.digest !== a.digest)
           ws.close(1008, 'Revoked')
         else this.send(ws, snapshot(a.agent))
       } else if (!validSession(d, a)) ws.close(1008, 'Session ended')
@@ -338,8 +359,10 @@ export class Operations extends DurableObject {
   webSocketClose(ws) {
     if (ws.readyState === 2) ws.close(1000)
     const a = ws.deserializeAttachment()
-    if (a?.agent) this.refresh(this.read())
-    else if (a?.viewer) this.refresh(this.read(), a.user)
+    if (a?.agent) {
+      this.sql.exec('DELETE FROM statuses WHERE session=?', a.sessionId)
+      this.refresh(this.read())
+    } else if (a?.viewer) this.refresh(this.read(), a.user)
   }
   browserMessage(ws, a, raw) {
     const d = this.read()
@@ -349,7 +372,7 @@ export class Operations extends DurableObject {
         raw.length < 512 &&
         consume(a, now(), 12),
     )
-    const { viewer, channel, older, agent } = JSON.parse(raw)
+    const { viewer, channel, older, agent } = decode(raw)
     const c = find(d.channels, channel)
     if (older !== undefined) {
       requireThat(
@@ -369,7 +392,7 @@ export class Operations extends DurableObject {
       for (const target of this.ctx.getWebSockets(agent)) {
         const t = target.deserializeAttachment()
         if (
-          t.version === 4 &&
+          t.version === protocol &&
           !t.pairing &&
           t.digest === d.agents[agent].digest
         )
@@ -416,15 +439,27 @@ export class Operations extends DurableObject {
       if (attachment.user) return this.browserMessage(ws, attachment, raw)
       requireThat(
         attachment.agent &&
-          attachment.version === 4 &&
+          attachment.version === protocol &&
           !attachment.pairing &&
           typeof raw === 'string' &&
           raw.length <= 65536,
       )
-      const msg = JSON.parse(raw)
+      const msg = decode(raw)
       const stamp = now()
       let lagging = false
-      if (msg.type === 'resume') {
+      if (msg.type === 'status') {
+        // Permit a bounded all-channel update without spending chat credits.
+        attachment.activity ??= { tokens: 24, last: stamp }
+        if (!consume(attachment.activity, stamp, 12))
+          return this.send(ws, {
+            type: 'refused',
+            channel: msg.channel,
+            token: msg.token,
+            request: 'status',
+            reason: 'Status rate limit reached',
+          })
+        if (attachment.day !== Math.floor(stamp / 86400000)) attachment.left = 0
+      } else if (msg.type === 'resume') {
         // The radio requests pages serially. Do not exhaust send credits
         // recovering a backlog or streaming monitor copies.
         attachment.replay ??= { tokens: 12, last: stamp }
@@ -449,6 +484,8 @@ export class Operations extends DurableObject {
       }
       attachment.left--
       ws.serializeAttachment(attachment)
+      if (msg.type === 'heartbeat')
+        return this.send(ws, this.snapshot(directory)(attachment.agent))
       const channel = find(directory.channels, msg.channel),
         id = attachment.agent,
         sender = member(channel, id)
@@ -464,8 +501,51 @@ export class Operations extends DurableObject {
       if (!sender || sender.stage === 'requested')
         return refuse('Membership unavailable')
       const route = { directory, channel, sender }
+      if (msg.type === 'status') {
+        if (sender.stage !== 'active' || !sender.send)
+          return refuse('Transmit permission required')
+        if (pending(channel) || sender.installed !== channel.epoch)
+          return refuse('Membership changed')
+        if (!binary(msg.token, 128)) return refuse('Invalid token')
+        const ttl = msg.ttl === undefined ? 1800000 : msg.ttl
+        let status = null
+        if (msg.text === null) {
+          this.sql.exec('DELETE FROM statuses WHERE profile=?', sender.profile)
+        } else {
+          if (
+            typeof msg.text !== 'string' ||
+            !msg.text.trim() ||
+            [...msg.text].length > 160 ||
+            /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(msg.text) ||
+            !Number.isSafeInteger(ttl) ||
+            ttl <= 0 ||
+            ttl > 86400000
+          )
+            return refuse('Invalid status')
+          status = { text: msg.text, set: stamp, expires: stamp + ttl }
+          this.sql.exec(
+            'INSERT OR REPLACE INTO statuses VALUES(?,?,?,?,?)',
+            sender.profile,
+            attachment.sessionId,
+            msg.text,
+            stamp,
+            status.expires,
+          )
+        }
+        // Piggyback on the next heartbeat instead of broadcasting every edit.
+        return this.send(ws, {
+          type: 'status',
+          channel: channel.id,
+          token: msg.token,
+          status,
+        })
+      }
       if (msg.type === 'resume') {
-        if (sender.stage !== 'active' || sender.identity !== msg.identity)
+        if (
+          sender.stage !== 'active' ||
+          sender.profile !== msg.profile ||
+          sender.identity !== msg.identity
+        )
           return refuse('Membership changed')
         return this.replay(ws, attachment, route, msg.after, refuse)
       }
@@ -507,9 +587,9 @@ export class Operations extends DurableObject {
         return this.publishFrame(route, msg, refuse)
       }
       const change = applyMembership(channel, sender, msg)
-      if (!change) return
+      if (!change) return refuse('Unexpected membership operation')
       if (change.resync) {
-        const snapshot = radioSnapshots(directory, this.connections())
+        const snapshot = this.snapshot(directory)
         return this.send(ws, snapshot(id))
       }
       if (change.commit)
@@ -547,7 +627,7 @@ export class Operations extends DurableObject {
     this.send(ws, {
       type: 'page',
       channel: channel.id,
-      profile: sender.profile || channel.id,
+      profile: sender.profile,
       after,
       head: channel.head || 0,
       events,
@@ -573,7 +653,7 @@ export class Operations extends DurableObject {
             : {
                 type: 'watch',
                 channel: channel.id,
-                profile: sender.profile || channel.id,
+                profile: sender.profile,
                 agent: id,
                 data: msg.data,
                 public: msg.public,
@@ -613,7 +693,7 @@ export class Operations extends DurableObject {
       for (const target of this.ctx.getWebSockets(peer.id)) {
         const targetState = target.deserializeAttachment()
         if (
-          targetState.version === 4 &&
+          targetState.version === protocol &&
           !targetState.pairing &&
           targetState.digest === directory.agents[peer.id].digest
         )

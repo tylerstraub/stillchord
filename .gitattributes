@@ -1,2 +1,4 @@
+* text=auto eol=lf
+*.png binary
 /AGENTS.md export-ignore
 /private export-ignore

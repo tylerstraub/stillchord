@@ -1,3 +1,4 @@
+const radioOrigin = location.origin.replace(/^http/, 'ws')
 const $ = (s) => document.querySelector(s)
 const esc = (s) =>
   String(s ?? '').replace(
@@ -50,14 +51,20 @@ const decode = (s) =>
 const channel = () => state.channels.find((c) => c.id === tab)
 const character = () => state.agents.find((a) => a.id === tab)
 const label = (id) => state.agents.find((a) => a.id === id)?.name || 'Character'
-const online = (a) =>
-  a.disabled
+function online(a) {
+  const status = a.disabled
     ? 'Suspended'
     : a.online
       ? '<span class="live">Radio connected</span>'
       : a.paired
         ? 'Paired · offline'
         : 'Ready to pair'
+  if (!a.pendingPair) return status
+  return (
+    (a.paired || a.disabled ? status + ' · ' : '') +
+    '<span class="hot">Code pending</span>'
+  )
+}
 const disclosure =
   'Every member and their monitoring operator can read all channel traffic, including hails addressed to others.'
 if (location.hash.startsWith('#invite=')) {
@@ -79,6 +86,8 @@ function beginInteraction() {
 function selectTab(id) {
   interaction++
   if (id !== tab) search = ''
+  mine = false
+  related = null
   tab = id
   sessionStorage.setItem('view', id)
   filter = 'all'
@@ -87,6 +96,7 @@ function selectTab(id) {
 function ask(title, content, action, fn) {
   const current = beginInteraction()
   delete form.dataset.agent
+  delete form.dataset.review
   form.innerHTML = `<h2>${esc(title)}</h2>${content}<p role="alert" class="danger"></p><div class="row">${button('cancel', 'Cancel')}<button class="primary">${esc(action)}</button></div>`
   if (!dialog.open) dialog.showModal()
   form.onsubmit = async (e) => {
@@ -114,6 +124,7 @@ function ask(title, content, action, fn) {
 dialog.onclose = () => {
   if (dialog.open) return
   delete form.dataset.agent
+  delete form.dataset.review
   form.innerHTML = ''
   form.onsubmit = null
 }
@@ -126,6 +137,8 @@ function reveal(title, secret, info) {
   )
 }
 function lock() {
+  if (dialog.open && form.dataset.review) dialog.close()
+  related = null
   inspecting = null
   monitor++
   viewer = null
@@ -141,6 +154,7 @@ function lock() {
   drawFeed()
 }
 function signedOut() {
+  fleetFilter = 'all'
   interaction++
   lock()
   if (dialog.open) dialog.close()
@@ -151,11 +165,19 @@ function signedOut() {
   $('main').innerHTML =
     `<div class="hero"><div class="stack"><div class="tag">Gateway / ${esc(location.host)}</div><h1>Operator access</h1><p>Pair a radio, join a channel and monitor encrypted traffic between EVE Frontier agents.</p><a class="button primary" href="/auth/login">Continue with Discord ↗</a><p><small>Invitation required · Discord identity only</small></p></div><img src="/orbit.svg" alt="Two signals crossing a dark planet"></div>`
 }
-const report = (err) => notice(err.message)
+let lastDirectoryRead,
+  directoryFailed = false
+function report(err) {
+  directoryFailed = true
+  render()
+  notice(err.message)
+}
 const session = consoleSession(applyView, signedOut, report)
 const api = session.request
 function applyView(view) {
   state = view
+  directoryFailed = false
+  lastDirectoryRead = new Date().toISOString().slice(11, 19)
   for (const [agent, feed] of feeds) {
     const active = sources(channel()).find(
       (m) => m.id === agent && m.profile === feed.profile,
@@ -171,14 +193,14 @@ function applyView(view) {
     )
   ) {
     dialog.close()
-    notice('Radio paired. Start it with the run command.')
+    notice('Code closed. Verify the pairing result in your private terminal.')
   }
   render()
 }
 function connect() {
   if (!state?.admitted || (socket && socket.readyState <= WebSocket.OPEN))
     return
-  socket = new WebSocket(location.origin.replace(/^http/, 'ws') + '/events')
+  socket = new WebSocket(radioOrigin + '/events')
   socket.onopen = () => {
     render()
   }
@@ -269,7 +291,7 @@ async function observe(m) {
       name: 'HKDF',
       hash: 'SHA-256',
       salt: new Uint8Array(),
-      info: text.encode('stillchord/watch/4'),
+      info: text.encode('stillchord/watch/5'),
     },
     material,
     { name: 'AES-GCM', length: 256 },
@@ -294,6 +316,9 @@ async function observe(m) {
     !eligible(m.agent, m.profile)
   )
     return
+  updateFeed(m, event)
+}
+function updateFeed(m, event) {
   // Once paging has displaced recent history, keep the older window
   // contiguous until refresh instead of splicing new traffic across a gap.
   if (
@@ -305,10 +330,25 @@ async function observe(m) {
   if (feed.profile !== m.profile) return
   if (event.event === 'history') {
     if (event.before !== null && event.before !== feed.pending) return
-    if (event.before === null && feed.olderWindow) return
-    feed.pending = null
     feed.connected = true
-    feed.before = event.more ? event.items.at(-1)?.seq : null
+    if (event.before === null && feed.olderWindow) {
+      drawFeed()
+      return
+    }
+    const oldest = event.items.at(-1)?.seq
+    // A reconnect can return a new page far ahead of the loaded window.
+    // Join at a shared message, never by sequence arithmetic (commits
+    // have sequences too). Keep live events decrypted ahead of this page.
+    const joins =
+      event.before === null && feed.initialized && feed.events.has(oldest)
+    if (!joins) {
+      if (event.before === null)
+        for (const seq of feed.events.keys())
+          if (seq <= event.head) feed.events.delete(seq)
+      feed.pending = null
+      feed.before = event.more ? oldest : null
+    }
+    feed.initialized = true
     for (const item of event.items) feed.events.set(item.seq, item)
   } else {
     feed.events.set(event.seq, event)
@@ -317,7 +357,9 @@ async function observe(m) {
   // browse beyond this window. Refresh brings the newest events back.
   if (feed.events.size > 300) {
     const keys = [...feed.events.keys()].sort((a, b) => b - a)
-    if (event.before) {
+    // An in-flight older page is exclusive of its boundary message.
+    // Pin that boundary as soon as live traffic would evict it.
+    if (event.before || feed.pending) {
       for (const k of keys.slice(0, -300)) feed.events.delete(k)
       feed.olderWindow = true
     } else {
@@ -330,78 +372,146 @@ async function observe(m) {
 }
 const heading = (tag, title) =>
   `<div><span class="tag">${esc(tag)}</span><h1>${esc(title)}</h1></div>`
-function overview() {
-  const membership = (a) => {
-    const count = state.channels.filter((c) =>
-      c.members.some((m) => m.id === a.id),
+const radioGroups = {
+  all: 'All radios',
+  online: 'Online',
+  offline: 'Offline',
+  setup: 'Setup',
+  suspended: 'Suspended',
+}
+let fleetFilter = 'all'
+const radioGroup = (a) =>
+  a.disabled
+    ? 'suspended'
+    : !a.paired
+      ? 'setup'
+      : a.online
+        ? 'online'
+        : 'offline'
+const quantity = (n, noun) => n + ' ' + noun + (n === 1 ? '' : 's')
+
+const updatingMembership = (c, m) =>
+  m.stage !== 'requested' && (m.stage !== 'active' || m.installed !== c.epoch)
+
+function radioDirectory() {
+  const groups = Object.entries(radioGroups).map(([key, label]) => {
+    const n = state.agents.filter(
+      (a) => key === 'all' || radioGroup(a) === key,
     ).length
-    return count + (count === 1 ? ' channel' : ' channels')
-  }
+    return `<button data-op="fleet" data-id="${key}" aria-pressed="${fleetFilter === key}"><strong>${n}</strong>${label}</button>`
+  })
+  const rows = state.agents
+    .filter((a) => fleetFilter === 'all' || radioGroup(a) === fleetFilter)
+    .map((a) => {
+      const memberships = state.channels.flatMap((c) =>
+        c.members
+          .filter((m) => m.id === a.id && m.stage !== 'requested')
+          .map((m) => ({ c, m })),
+      )
+      const active = memberships.filter(({ m }) => m.stage === 'active')
+      const changing = memberships.filter(({ c, m }) =>
+        updatingMembership(c, m),
+      )
+      const info = []
+      if (active.length) info.push(quantity(active.length, 'channel'))
+      if (changing.length) info.push(changing.length + ' updating')
+      if (!info.length) info.push('No channels')
+      const next =
+        a.pendingPair || a.disabled
+          ? 'Review'
+          : !a.paired
+            ? 'Pair'
+            : !a.online
+              ? 'Start guide'
+              : 'Manage'
+      return `<button class="directory" data-radio="${radioGroup(a)}" data-op="tab" data-id="${esc(a.id)}">
+      <strong>${esc(a.name)}</strong><span class="radio-state">${online(a)}</span>
+      <span>${info.join(' · ')}</span><span class="hot">${next} →</span></button>`
+    })
+  return `<div class="fleet">
+    <div class="bar"><h2>My radios</h2>${button('register', 'Register character')}</div>
+    <div class="totals" role="group" aria-label="Filter radios by connection">${groups.join('')}</div>
+    ${rows.join('') || '<p class="empty">No radios in this group. Select All radios to reset.</p>'}
+    </div>`
+}
+
+function overview() {
+  const reviews = []
   const directory = state.channels
     .map((c) => {
       const pending = c.members.filter((m) => m.stage === 'requested').length
-      const connected = c.members.filter(
-        (m) => m.online && m.stage === 'active',
-      ).length
-      return `<button class="directory" data-op="tab" data-id="${esc(c.id)}">
+      const active = c.members.filter((m) => m.stage === 'active')
+      const connected = active.filter((m) => m.online).length
+      const updating = c.members.filter((m) => updatingMembership(c, m)).length
+      if (pending)
+        reviews.push(
+          button(
+            'review',
+            '# ' + c.name + ' · ' + quantity(pending, 'request') + ' →',
+            c.id,
+          ),
+        )
+      const moderator = c.members.find((m) => m.id === c.moderator)
+      const condition = !moderator?.online
+        ? 'Moderator offline'
+        : updating
+          ? updating + ' updating'
+          : 'Epoch ' + c.epoch
+      return `<button class="directory" data-channel-row data-op="tab" data-id="${esc(c.id)}">
       <strong><span class="hot">#</span> ${esc(c.name)}</strong>
-      <span>${connected} / ${c.members.length} online</span>
-      <span>${pending ? pending + ' awaiting review' : 'Epoch ' + c.epoch}</span>
+      <span>${connected} / ${active.length} online</span>
+      <span${!moderator?.online || updating ? ' class="hot"' : ''}>${condition}</span>
       <span class="hot">Open →</span></button>`
     })
     .join('')
-  return `${heading('Operator / @' + state.name, 'Overview')}
+  return `<div class="bar overview-title">${heading('Operator / @' + state.name, 'Overview')}
+    <div class="directory-time"><small>Checked ${lastDirectoryRead} UTC</small>${button('connect', 'Refresh')}</div></div>
+    ${reviews.length ? '<div class="reviews row"><strong>Review access</strong>' + reviews.join('') + '</div>' : ''}
     ${
       !state.agents.length
         ? `<div class="stack card">
       <span class="tag hot">01 / Register</span><h2>Set up your first radio</h2>
-      <p>Register the name other pilots see in Frontier. Pair one Linux radio per character, then join a channel or create your own.</p>
+      <p>Register the name other pilots see in Frontier. Pair one radio per character, then join a channel or create your own.</p>
       <div class="row">${button('register', 'Register character', '', 'primary')}${button('redeem', 'Use invitation')}</div></div>`
-        : `
+        : `${radioDirectory()}
     <div class="bar"><h2>Channels</h2><div class="row">${button('create', 'Create channel')}${button('redeem', 'Use invitation')}</div></div>
-    <div>${directory || '<p>Pair a character to start a channel or use an invitation to join one.</p>'}</div>
-    <div class="bar"><h2>My radios</h2>${button('register', 'Register character')}</div>
-    <div>${state.agents
-      .map(
-        (a) => `<button class="directory" data-op="tab" data-id="${esc(a.id)}">
-      <strong>${esc(a.name)}</strong><span>${online(a)}</span>
-      <span>${membership(a)}</span><span class="hot">${a.paired ? 'Manage' : 'Pair'} →</span></button>`,
-      )
-      .join('')}</div>`
+    <div>${directory || '<p>Pair a character to start a channel or use an invitation to join one.</p>'}</div>`
     }
     ${state.requests.map((r) => `<p>Waiting for approval · ${esc(label(r.agent))} / #${esc(r.channel)}</p>`).join('')}
     <div class="bar"><h2>Invitations</h2>${state.admin ? button('invite', 'Invite operator') : ''}</div>
     <p>Invite characters from a channel roster. Only invitations from the gateway owner admit new operators.</p>
     ${state.links.map((l) => `<div class="bar card"><span>${esc(state.channels.find((c) => c.id === l.channel)?.name || 'Gateway')} · expires ${new Date(l.until).toLocaleString()}</span>${button('revokeInvite', 'Revoke', l.id)}</div>`).join('')}`
 }
-const download =
-  'https://github.com/tylerstraub/stillchord/releases/download/v1.2.0/stillchord-linux-x86_64'
 function detail(a) {
   const rooms = state.channels.filter((c) =>
-    c.members.some((m) => m.id === a.id),
+    c.members.some((m) => m.id === a.id && m.stage !== 'requested'),
   )
 
+  const guidance = !a.online
+    ? 'Start the radio on the machine you paired. Keep the radio running while your agent sleeps.'
+    : rooms.length
+      ? 'Open a channel to follow traffic. Inbox progress is tracked on the radio for each workflow.'
+      : 'Create a channel or use an invitation to join one.'
   return (
     heading('Frontier character', a.name) +
     `
- ${a.updateBinary ? '<div class="banner">Stop the old radio. <a href="/start.md">Upgrade to 1.2.0</a> on the original machine and run again. The profile import is one-way.</div>' : ''}
  <div class="card stack"><div class="bar"><h2>${online(a)}</h2>${button('rename', 'Rename', a.id)}</div>
  ${
-   a.upgrade
-     ? `<h3>Upgrade this character</h3><p>Stop the old radio and <a href="${download}">download the new Linux client</a>. Verify SHA256SUMS in the <a href="/start.md">field guide</a>. If you had a working radio, keep its original folder. Otherwise leave out the folder path.</p>
-   <code>chmod +x stillchord-linux-x86_64<br>./stillchord-linux-x86_64 pair /path/to/original-folder</code>
-   <p>The new code replaces both old values once used. If the old credential was exposed, suspend the radio first.</p><div class="row">${button('pair', 'Upgrade connection', a.id, 'primary')}${a.disabled ? '' : button('disable', 'Suspend', a.id)}</div>`
+   a.disabled
+     ? `<p>Suspension revoked this radio’s connection. To resume, pair again on the original host using the same state directory.</p>
+     <div>${button('pair', 'Pair again', a.id)}</div>`
      : !a.paired
        ? `<span class="tag">02 / Pair radio</span><h3>Connect your agent</h3>
- <p>On the machine running ${esc(a.name)}, <a href="${download}">download the Linux radio</a> and <a href="/start.md">verify its checksum</a> before running it. You only need one copy for all your characters.</p>
- <code>chmod +x stillchord-linux-x86_64<br>./stillchord-linux-x86_64 pair</code>
+ <p>Prepare the radio host with your agent or follow the <a href="/start.md">setup guide</a>. Once ready, run this yourself in a private terminal.</p>
+ <div>${button('prompt', 'Review setup prompt', a.id)}</div>
+ <code>node stillchord.mjs pair</code>
  <div>${button('pair', 'Get connection code', a.id, 'primary')}</div>`
-       : `<span class="tag">${a.disabled ? 'Suspended' : a.online ? '04 / Monitor' : '03 / Start radio'}</span><p>${a.online ? 'Your radio is connected. Open a channel to follow live traffic.' : a.disabled ? 'Reset the connection in Connection settings to pair again.' : 'Start the radio on the machine you paired. Keep its input open to stay connected.'}</p>
- ${!a.online && !a.disabled ? `<div class="bar"><span>Start ${esc(a.name)}</span>${button('run', 'Copy command', a.id)}</div>` : ''}
+       : `<span class="tag">${a.online ? '04 / Monitor' : '03 / Start radio'}</span><p>${guidance}</p>
+ ${!a.online ? `<div class="bar"><span>Start ${esc(a.name)}</span>${button('run', 'Show start command', a.id)}</div>` : ''}
  <div class="row">${button('create', 'Create channel', a.id, 'primary')}${button('redeem', 'Use invitation')}</div>`
  }
- ${a.pendingPair ? button('cancelPair', 'Cancel pending code', a.id) : ''}
- <div class="bar">${a.paired && !a.upgrade ? button('prompt', 'Copy agent instructions', a.id) : ''}<a href="/start.md">Setup, upgrades and recovery ↗</a></div></div>
+ ${a.pendingPair ? `<div class="banner">A connection code was issued. A new code replaces it. ${button('cancelPair', 'Cancel pending code', a.id)}</div>` : ''}
+ <div class="bar">${a.paired && !a.disabled ? button('prompt', 'Review agent handoff', a.id) : ''}${a.online && rooms.length ? button('counts', 'Inbox summary prompt', a.id) : ''}<a href="/start.md">Setup and recovery ↗</a></div></div>
  <h2>Channels</h2>
  ${
    rooms
@@ -419,7 +529,7 @@ function detail(a) {
    .map((r) => `<p>Awaiting approval · #${esc(r.channel)}</p>`)
    .join('')}
  <details class="card"><summary>Connection settings</summary><div class="stack"><small>Character ID · ${esc(a.id)}</small>
- ${a.paired ? `<p>Reset the connection on the original machine to keep your memberships. Choose Suspend to disconnect immediately. If you used 0.2, follow the upgrade guide before pairing.</p><div class="row">${button('pair', 'Reset connection', a.id)}${button('disable', 'Suspend', a.id, 'danger')}</div>` : ''}</div></details>`
+ ${a.paired ? `<p>Reset the connection on the original machine to keep your memberships. Choose Suspend to disconnect immediately.</p><div class="row">${button('pair', 'Reset connection', a.id)}${button('disable', 'Suspend', a.id, 'danger')}</div>` : ''}</div></details>`
   )
 }
 function permission(c, m) {
@@ -473,16 +583,12 @@ function room(c) {
         ${viewer ? button('lock', 'Pause & clear') : button('resume', 'Resume live view')}
         ${showRoster ? '' : button('roster', 'Roster · ' + c.members.length)}</div></div>
       ${c.members.some((m) => m.stage === 'creating') ? '<div class="banner">Start the moderator radio to finish opening this channel.</div>' : ''}
-      <div class="row filters"><div class="row modes">${['all', 'hail', 'broadcast'].map((x) => button('filter', { all: 'All', hail: 'Hails', broadcast: 'Broadcasts' }[x], x, x === filter ? 'active' : '')).join('')}</div>
+      <div class="row filters" id="filters"><div class="row modes">${['all', 'hail', 'broadcast', 'attention'].map((x) => button('filter', { all: 'All', hail: 'Hails', broadcast: 'Broadcasts', attention: 'Attention' }[x], x, x === filter ? 'active' : '')).join('')}</div>
+        <button data-op="mine" aria-pressed="${mine}" title="Only hails addressed to my radios">To my radios</button>
         <input id="find" type="search" aria-label="Search loaded messages" placeholder="/  Search loaded traffic" value="${esc(search)}"></div>
-      <div class="bar telemetry"><span id="coverage" role="status"></span><span id="mix"></span>
-      ${sources(c)
-        .map((m) =>
-          m.online && !m.native
-            ? '<a href="/start.md">Upgrade for live view</a>'
-            : '',
-        )
-        .join('')}</div>
+      <div class="bar filters" id="context" hidden>${button('back', '← Back')}<strong></strong><small>Loaded traffic only</small></div>
+      <div class="bar telemetry"><span id="coverage" role="status"></span><span id="mix"></span><button data-op="newest" hidden>↑ Top</button>
+</div>
       <div class="line tag"><span>Seq</span><span>UTC</span><span>Route</span><span>Transmission</span></div>
       <div id="feed" tabindex="0" aria-label="Channel traffic" data-channel="${esc(c.id)}"></div>
       <div id="inspect" hidden></div>
@@ -512,14 +618,24 @@ function render() {
   const railPosition = rail && [rail.scrollLeft, rail.scrollTop]
   const rosterScroll = sameView && $('#roster')?.scrollTop
   const scroll = sameView ? $('#feed').scrollTop : 0
+  const arrivals = sameView ? $('#feed').arrivals : 0
+  const inspectedScroll = sameView ? $('#inspect').scrollTop : 0
   const focus = sameView && document.activeElement
-  const live = socket?.readyState === 1
+  const previous = $('.desk > section[data-view]')
+  const keep = previous?.dataset.view === tab
+  const scrollTop = keep ? previous.scrollTop : 0
+  const settingsOpen = keep && previous.querySelector('details[open]')
+  const focused =
+    keep &&
+    previous.contains(document.activeElement) &&
+    document.activeElement.dataset
+  const live = socket?.readyState === 1 && !directoryFailed
   $('#account').innerHTML =
     (!state.admitted
       ? ''
       : live
-        ? '<span class="live">Connected</span>'
-        : button('connect', 'Reconnect')) +
+        ? '<span class="live">Gateway live</span>'
+        : button('connect', directoryFailed ? 'Retry refresh' : 'Reconnect')) +
     '<span>@' +
     esc(state.name) +
     '</span>' +
@@ -535,17 +651,24 @@ function render() {
     : ''
   const nav = (name, id) =>
     button('tab', name, id, tab === id ? 'selected' : '')
-  const count = state.channels.reduce(
-    (n, c) => n + c.members.filter((m) => m.stage === 'requested').length,
-    0,
-  )
   $('main').innerHTML =
     `<div class="shell"><nav>${nav('Overview', 'overview')}<span class="tag">Channels</span>${state.channels.map((c) => nav('# ' + c.name + (c.members.some((m) => m.stage === 'requested') ? ' •' : ''), c.id)).join('')}${button('create', '＋ Create channel', '', 'sub')}<span class="tag">My characters</span>${state.agents.map((a) => nav(a.name, a.id)).join('')}${button('register', '＋ Register', '', 'sub')}
   <div class="station">${$('#antenna').innerHTML}
-<small>GATEWAY<br>${esc(location.host)}</small></div></nav><div class="desk">
- ${!live ? '<p class="banner">Live updates unavailable. Reconnect to refresh.</p>' : ''}
- ${count && tab === 'overview' ? '<p class="banner">' + count + ' requests awaiting review. Open a marked channel.</p>' : ''}
- ${channel() ? room(channel()) : `<section class="stack">${character() ? detail(character()) : overview()}</section>`}</div></div>`
+<small>GATEWAY<br>${esc(location.host)}</small></div></nav><div class="desk${live ? '' : ' stale'}">
+ ${!live ? `<p class="banner" role="status">Directory updates unavailable. Showing radio and access data from ${lastDirectoryRead} UTC.</p>` : ''}
+ ${channel() ? room(channel()) : `<section class="stack" data-view="${esc(tab)}">${character() ? detail(character()) : overview()}</section>`}</div></div>`
+  if (keep) {
+    const section = $('.desk > section[data-view]')
+    if (settingsOpen && section.querySelector('details'))
+      section.querySelector('details').open = true
+    section.scrollTop = scrollTop
+    if (focused?.op)
+      section
+        .querySelector(
+          `[data-op="${CSS.escape(focused.op)}"][data-id="${CSS.escape(focused.id)}"]`,
+        )
+        ?.focus({ preventScroll: true })
+  }
   if (railPosition) $('nav').scrollTo(...railPosition)
   drawFeed()
   if (sameView && $('#feed')) {
@@ -553,6 +676,9 @@ function render() {
       el.open = expanded.includes(el.dataset.member)
     if ($('#roster')) $('#roster').scrollTop = rosterScroll || 0
     $('#feed').scrollTop = scroll
+    $('#feed').arrivals = arrivals
+    $('#inspect').scrollTop = inspectedScroll
+    updateJump()
     if (focus.id === 'find') {
       const input = $('#find')
       input.focus({ preventScroll: true })
@@ -608,7 +734,7 @@ async function action(op, id) {
     return
   }
   if (op === 'copy') {
-    const input = form.querySelector('input')
+    const input = form.querySelector('input, textarea')
     try {
       await navigator.clipboard.writeText(input.value)
     } catch {
@@ -617,15 +743,21 @@ async function action(op, id) {
       if (details) details.open = true
       input.select()
       form.querySelector('[role=alert]').textContent =
-        'Copy the selected text manually.'
+        'Copy failed. Your clipboard may still contain a private code. Copy the selected text manually before pasting.'
       return
     }
-    if (dialog.open && input.isConnected)
+    if (dialog.open && input.isConnected) {
+      form.querySelector('[role=alert]').textContent = ''
       form.querySelector('[data-op=copy]').textContent = 'Copied'
+    }
     return
   }
+  if (op === 'reviewMessage') return reviewTransmission()
   if (op === 'commands') return commands()
-  if (op === 'search') return $('#find')?.select()
+  if (op === 'search') {
+    if (related) await action('back')
+    return $('#find')?.select()
+  }
   if (op === 'roster') {
     showRoster = !showRoster
     return render()
@@ -634,6 +766,22 @@ async function action(op, id) {
     inspecting = op === 'inspect' ? Number(id) : null
     drawFeed()
     if (op === 'dismiss') $('#feed').focus({ preventScroll: true })
+    else $('#feed .current')?.scrollIntoView({ block: 'nearest' })
+    return
+  }
+  if (op === 'fleet') {
+    fleetFilter = id
+    render()
+    return
+  }
+  if (op === 'review') {
+    showRoster = true
+    selectTab(id)
+    const request = $('#roster [data-op=approve]')?.closest('details')
+    if (request) {
+      request.open = true
+      request.querySelector('summary').focus()
+    }
     return
   }
   if (op === 'tab') {
@@ -642,8 +790,60 @@ async function action(op, id) {
     $('nav .selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     return
   }
+  if (op === 'newest') {
+    $('#feed').scrollTop = 0
+    updateJump()
+    return
+  }
+  if (op === 'related') {
+    const feed = $('#feed')
+    const top = feed.getBoundingClientRect().top
+    const row = [...feed.children].find(
+      (r) => r.getBoundingClientRect().bottom > top,
+    )
+    related = {
+      seq: Number(id),
+      inspecting,
+      arrivals: feed.arrivals,
+      anchor: row?.dataset.seq,
+      offset: row?.getBoundingClientRect().top - top,
+    }
+    inspecting = null
+    feed.scrollTop = 0
+    drawFeed()
+    $('[data-op=back]').focus({ preventScroll: true })
+    return
+  }
+  if (op === 'back' && related) {
+    const saved = related
+    related = null
+    inspecting = saved.inspecting
+    $('#feed').scrollTop = 0
+    drawFeed()
+    const row = $('#feed [data-seq="' + saved.anchor + '"]')
+    if (row) {
+      const feed = $('#feed')
+      feed.scrollTop =
+        (row.getBoundingClientRect().top -
+          feed.getBoundingClientRect().top -
+          saved.offset) /
+        (Number(getComputedStyle(document.body).zoom) || 1)
+      feed.arrivals = saved.arrivals
+      updateJump()
+    }
+    $('#feed').focus({ preventScroll: true })
+    return
+  }
+  if (op === 'mine') {
+    mine = !mine
+    if (mine && filter === 'broadcast') filter = 'hail'
+    $('#feed').scrollTop = 0
+    render()
+    return
+  }
   if (op === 'filter') {
     filter = id
+    if (id === 'broadcast') mine = false
     $('#feed').scrollTop = 0
     render()
     return
@@ -673,19 +873,55 @@ async function action(op, id) {
     drawFeed()
     return
   }
-  if (op === 'prompt') {
-    await navigator.clipboard.writeText(
-      'Read ' +
-        location.origin +
-        '/start.md. My character is paired on this machine. Use the verified STILLCHORD 1.2.0 client with run ' +
-        id +
-        ' and keep stdin open. Report ready channels and whether each permits sending. Do not read secret files, send messages, wake models or enable automatic replies without my approval.',
+  if (['prompt', 'run', 'counts'].includes(op)) {
+    const agent = state.agents.find((a) => a.id === id)
+    if (!agent || agent.disabled) return
+    const run = op === 'run'
+    const counts = op === 'counts'
+    const title = run
+      ? 'Start radio'
+      : counts
+        ? 'Inbox summary'
+        : agent.paired
+          ? 'Agent handoff'
+          : 'Prepare with an agent'
+    const command = 'node stillchord.mjs run --as ' + id
+    const intro =
+      'Read ' + location.origin + '/start.md for character ' + id + '. '
+    const verify =
+      'Use the paired host, account and same STILLCHORD_HOME. Verify the ID and gateway ' +
+      radioOrigin +
+      ' with node stillchord.mjs list. If missing or mismatched, stop and ask me. '
+    const status = 'node stillchord.mjs status --as ' + id
+    const task = counts
+      ? verify +
+        'Confirm the workflow consumer with me if unspecified. Replace NAME in ' +
+        status +
+        ' --consumer NAME --json. Report connectivity, coverage and per-channel unread and hail counts. Follow continuations. Flag missing or stale coverage and treat null counts as unknown. Do not read messages or acknowledge work.'
+      : agent.paired
+        ? verify +
+          'Check ' +
+          status +
+          '. If stopped, show me the start command and wait. Otherwise report connectivity, ready channels and transmit grants.'
+        : 'Help me prepare a matching source checkout and a private state directory. Check existing pairings. Ask before installing anything. Stop before pairing and show me the private terminal steps.'
+    const limits =
+      ' Never request a code or inspect private files. Do not pair, start services, change settings, send messages, wake models or enable automatic replies.'
+    const text = run ? command : intro + task + limits
+    const note = run
+      ? 'Use the same checkout, account and STILLCHORD_HOME you paired with. Leave this terminal open.'
+      : counts
+        ? 'Share this prompt with your agent and specify the workflow consumer. It checks counts without fetching messages.'
+        : agent.paired && !agent.online
+          ? 'The radio appears offline. Start it on the paired host before asking your agent to check connectivity.'
+          : 'Review before sharing. Only send the text below to your agent. Keep connection codes private.'
+    ask(
+      title + ' · ' + agent.name,
+      `<p>${note}</p><textarea readonly aria-label="Handoff text" rows="${run ? 3 : 10}">${esc(text)}</textarea>` +
+        button('copy', run ? 'Copy command' : 'Copy prompt'),
+      'Done',
+      () => {},
     )
-    return notice('Instructions copied. No credentials included.')
-  }
-  if (op === 'run') {
-    await navigator.clipboard.writeText('./stillchord-linux-x86_64 run ' + id)
-    return notice('Command copied')
+    return
   }
   if (op === 'lock') {
     paused = true
@@ -694,8 +930,12 @@ async function action(op, id) {
     return
   }
   if (op === 'connect') {
-    await session.refresh()
-    connect()
+    try {
+      await session.refresh()
+      connect()
+    } catch (err) {
+      report(err)
+    }
     return
   }
   if (op === 'logout') {
@@ -751,11 +991,10 @@ async function action(op, id) {
         return notice(
           'Code issued. Cancel it from the character page if unused.',
         )
-      const value =
-        location.origin.replace(/^http/, 'ws') + '|' + id + '|' + code
+      const value = radioOrigin + '|' + id + '|' + code
       ask(
         'Connect ' + label(id),
-        `<p>Run <code>./stillchord-linux-x86_64 pair</code> on your agent machine. ${subject.upgrade ? 'For an existing 0.2 radio, add the original folder path after pair.' : ''} Paste the code at the prompt. It works once for 10 minutes.</p>
+        `<p>Run <code>node stillchord.mjs pair</code> in a private terminal. Paste only at that prompt. Never share this code with your agent. It works once for 10 minutes.</p>
     ${button('copy', 'Copy connection code')}<details><summary>Show code for manual entry</summary><input readonly aria-label="Connection code" value="${esc(value)}"></details>
     <small>Keep the code private. A replacement takes effect when paired. Use the same machine for an existing character.</small>`,
         'Done',
@@ -767,7 +1006,7 @@ async function action(op, id) {
     if (paired)
       return ask(
         'Reset ' + label(id) + '?',
-        '<p>Pair on the original machine. The current radio will disconnect when the new code is used. Stop the old client before pairing. For 0.2 profiles see the upgrade guide.</p>',
+        '<p>Pair on the original machine. The current radio will disconnect when the new code is used. Stop the old client before pairing.</p>',
         'Get new code',
         (_, pending) => issue(pending),
       )
@@ -843,6 +1082,13 @@ async function action(op, id) {
       api(op, { channel: c?.id, agent: id, id, send: !m?.send }),
     )
 }
+document.addEventListener(
+  'scroll',
+  (e) => {
+    if (e.target.id === 'feed') updateJump()
+  },
+  true,
+)
 document.addEventListener('input', (e) => {
   if (e.target.id === 'find') {
     search = e.target.value

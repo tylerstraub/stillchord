@@ -33,14 +33,17 @@ export default {
         )
       },
     }
-    const gateway = Object.create(Operations.prototype, { ctx: { value: ctx } })
+    const gateway = Object.create(Operations.prototype, {
+      ctx: { value: ctx },
+      sql: { value: { exec: () => ({ toArray: () => [] }) } },
+    })
     const d = { agents: {}, channels: {}, sessions: {} }
     const radios = [],
       tabs = []
     for (let i = 0; i < 16; i++) {
       const id = 'pilot' + i
       d.agents[id] = { id, name: id, digest: id, owner: 'owner' + (i % 4) }
-      radios.push(socket(id, { agent: id, digest: id, version: 4 }))
+      radios.push(socket(id, { agent: id, digest: id, version: 5 }))
     }
     for (let i = 0; i < 4; i++) {
       const id = 'room' + i
@@ -49,7 +52,6 @@ export default {
         name: id,
         moderator: 'pilot0',
         epoch: 1,
-        updates: [],
         members: Object.keys(d.agents).map((id) => ({
           id,
           installed: 1,

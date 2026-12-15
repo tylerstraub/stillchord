@@ -1,19 +1,38 @@
 {
-  "name": "stillchord-relay",
+  "name": "stillchord",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/pilot.mjs",
-    "lab": "cargo build --offline --locked && node tools/lab.mjs start",
+    "test": "node --test tests/query.test.mjs tests/local.test.mjs",
+    "lab": "node tools/lab.mjs",
     "dev": "wrangler dev --local --ip 127.0.0.1",
-    "verify": "npm run verify:radio && npm run verify:gateway",
-    "verify:radio": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked && cargo build --locked && node tests/release.mjs && python3 tests/profiles.py",
-    "verify:history": "node tests/history.mjs && node tools/history-budget.mjs 40 16384",
-    "verify:gateway": "node tests/session.mjs && node tests/membership.mjs && node tests/refresh.mjs && npm test && npm run verify:history && node tests/operations.mjs && node tests/lab.mjs --full && wrangler deploy --dry-run"
+    "verify": "node tests/release.mjs && npm test && node tests/network-crypto.mjs && node tests/network-recovery.mjs && node tests/session.mjs && node tests/membership.mjs && node tests/refresh.mjs && node tests/history.mjs && node tests/monitor-window.mjs && node tests/operations.mjs && node tests/owner.mjs && node tests/lab.mjs && npm run verify:clients",
+    "verify:clients": "node tests/cli-parity.mjs && node tests/js-sdk.mjs && node tests/clients.mjs"
   },
   "devDependencies": {
     "miniflare": "5.20261208.1",
-    "wrangler": "4.173.1",
+    "wrangler": "4.173.1"
+  },
+  "engines": {
+    "node": ">=22.22.1"
+  },
+  "bin": {
+    "stillchord": "./stillchord.mjs"
+  },
+  "exports": "./client/sdk.mjs",
+  "dependencies": {
+    "@noble/hashes": "2.4.0",
+    "ts-mls": "2.0.0",
     "ws": "8.23.2"
-  }
+  },
+  "version": "0.1.0-dev.0",
+  "files": [
+    "client/",
+    "stillchord.mjs",
+    "stillchord_contract/commands.json",
+    "managed/README.md",
+    "docs/development.md",
+    "docs/clients.md",
+    "skills/stillchord/"
+  ]
 }
